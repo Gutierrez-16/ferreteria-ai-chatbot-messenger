@@ -146,7 +146,8 @@ export class ConfigSingleton {
       sanitizedUpdates[key] = val.replace(/[\r\n]/g, '');
     }
 
-    const envPath = path.resolve(process.cwd(), '.env');
+    const rawEnvPath = path.resolve(process.cwd(), '.env');
+    const envPath = await fs.realpath(rawEnvPath).catch(() => rawEnvPath);
     let existing = '';
     try {
       existing = await fs.readFile(envPath, 'utf8');
