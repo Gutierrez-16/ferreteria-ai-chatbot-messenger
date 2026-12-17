@@ -183,10 +183,19 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('verifies Meta Messenger GET handshake, POST HMAC signature security, and idempotency', async () => {
     const verifyToken = container.config.META_VERIFY_TOKEN;
     const appSecret = container.config.META_APP_SECRET;
+    const webhookId = ConfigSingleton.getInstance().META_WEBHOOK_ID;
+    const webhookPath = webhookId ? `/webhook/messenger/${webhookId}` : '/webhook/messenger';
+
+    // 0. Visita directa de navegador SIN parámetros hub.* NO devuelve Forbidden (403)
+    const browserCheck = await request(container.app)
+      .get(webhookPath)
+      .set('Accept', 'application/json')
+      .expect(200);
+    expect(browserCheck.body.status).toBe('ok');
 
     // 1. GET handshake válido
     const validGet = await request(container.app)
-      .get('/webhook/messenger')
+      .get(webhookPath)
       .query({
         'hub.mode': 'subscribe',
         'hub.verify_token': verifyToken,
@@ -197,7 +206,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     // 2. GET handshake inválido
     await request(container.app)
-      .get('/webhook/messenger')
+      .get(webhookPath)
       .query({
         'hub.mode': 'subscribe',
         'hub.verify_token': 'token_incorrecto',
@@ -211,7 +220,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
       entry: [{ id: 'PAGE_1', time: Date.now(), messaging: [] }],
     });
     await request(container.app)
-      .post('/webhook/messenger')
+      .post(webhookPath)
       .set('Content-Type', 'application/json')
       .set('X-Hub-Signature-256', 'sha256=invalid0000')
       .send(rawPayload)
@@ -220,7 +229,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     // 4. POST con firma HMAC-SHA256 válida -> 200 EVENT_RECEIVED
     const validSig = MetaSignatureVerifier.sign(rawPayload, appSecret);
     const validPost = await request(container.app)
-      .post('/webhook/messenger')
+      .post(webhookPath)
       .set('Content-Type', 'application/json')
       .set('X-Hub-Signature-256', validSig)
       .send(rawPayload)
@@ -308,8 +317,8 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
       .get('/api/settings')
       .set(authHeader())
       .expect(200);
-    expect(settingsRes.body.data.webhookUrl).toContain('/webhook/messenger');
     expect(settingsRes.body.data.metaGraphApiVersion).toBe('v22.0');
+    expect(typeof settingsRes.body.data.webhookUrl).toBe('string');
 
     const prodList = await request(container.app)
       .get('/api/products')
@@ -458,6 +467,28 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
       .send({ metaWebhookEnabled: true })
       .expect(200);
     expect(toggleRes.body.data.settings.metaWebhookEnabled).toBe(true);
+    expect(toggleRes.body.data.settings.metaWebhookId).toMatch(/^wh_[a-f0-9]{24}$/);
+    expect(toggleRes.body.data.settings.webhookUrl).toContain(
+      `/webhook/messenger/${toggleRes.body.data.settings.metaWebhookId}`
+    );
+
+    // Visitar la ruta estática sin slug desde un navegador HTML redirige a /configuracion (nunca "Forbidden")
+    const staticHtml = await request(container.app)
+      .get('/webhook/messenger')
+      .set('Accept', 'text/html')
+      .expect(302);
+    expect(staticHtml.headers.location).toBe('/configuracion');
+
+    // Handshake real de Meta contra la URL dinámica generada funciona 200 OK
+    const dynamicChallenge = await request(container.app)
+      .get(`/webhook/messenger/${toggleRes.body.data.settings.metaWebhookId}`)
+      .query({
+        'hub.mode': 'subscribe',
+        'hub.verify_token': ConfigSingleton.getInstance().META_VERIFY_TOKEN,
+        'hub.challenge': 'DYN_CHALLENGE_2026',
+      })
+      .expect(200);
+    expect(dynamicChallenge.text).toBe('DYN_CHALLENGE_2026');
 
     // Logout revokes jti in admin_sessions
     await request(container.app).post('/api/auth/logout').set(authHeader()).expect(200);

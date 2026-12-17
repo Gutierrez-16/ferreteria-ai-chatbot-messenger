@@ -71,7 +71,10 @@ export class HealthController {
         },
         metaMessenger: {
           graphApiVersion: config.META_GRAPH_API_VERSION,
-          webhookPath: '/webhook/messenger',
+          webhookPath:
+            config.META_WEBHOOK_ENABLED && config.META_WEBHOOK_ID
+              ? `/webhook/messenger/${config.META_WEBHOOK_ID}`
+              : 'Inactivo (se genera al habilitar)',
           signatureVerificationEnforced: config.META_ENFORCE_SIGNATURE,
           verifyTokenConfigured: Boolean(config.META_VERIFY_TOKEN),
           appSecretConfigured: Boolean(config.META_APP_SECRET),

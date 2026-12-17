@@ -199,13 +199,34 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       await onConfigUpdated();
       toast.success(
         checked
-          ? 'Webhook de Meta habilitado · URL activa'
+          ? 'Webhook habilitado · URL dinámica generada'
           : 'Webhook de Meta deshabilitado'
       );
     } catch (err) {
       setMetaWebhookEnabled(!checked);
       toast.danger(
         err instanceof Error ? err.message : 'No se pudo actualizar el estado del webhook'
+      );
+    } finally {
+      setTogglingWebhook(false);
+    }
+  };
+
+  const handleRegenerateWebhookUrl = async () => {
+    setTogglingWebhook(true);
+    try {
+      const res = await apiClient.updateSettings({
+        metaWebhookEnabled: true,
+        regenerateWebhookId: true,
+      });
+      setSettings(res.settings);
+      setMetaWebhookEnabled(Boolean(res.settings.metaWebhookEnabled));
+      setHandshakeResult(null);
+      await onConfigUpdated();
+      toast.success('Nueva URL dinámica de Webhook generada');
+    } catch (err) {
+      toast.danger(
+        err instanceof Error ? err.message : 'No se pudo regenerar la URL del webhook'
       );
     } finally {
       setTogglingWebhook(false);
@@ -241,7 +262,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       return;
     }
     try {
-      const res = await apiClient.testMetaHandshake(token);
+      const res = await apiClient.testMetaHandshake(token, settings?.metaWebhookId);
       setHandshakeResult(res);
       if (res.status === 200) {
         toast.success(`GET Handshake 200 OK (${res.body})`);
@@ -495,8 +516,8 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                   </div>
                   <span className="block text-[11px] text-muted">
                     {metaWebhookEnabled
-                      ? 'Webhook activo y listo para recibir mensajes de Meta Messenger.'
-                      : 'Activa este interruptor para habilitar la URL de callback /webhook/messenger.'}
+                      ? 'URL dinámica activa y lista para recibir eventos de Meta Messenger.'
+                      : 'Activa este interruptor para generar tu URL dinámica de webhook.'}
                   </span>
                 </div>
                 <Switch
@@ -513,10 +534,10 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                 </Switch>
               </div>
 
-              {metaWebhookEnabled ? (
+              {metaWebhookEnabled && settings?.webhookUrl ? (
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Label>Webhook Callback URL (activa)</Label>
+                    <Label>Webhook Callback URL (dinámica activa)</Label>
                     <a
                       href="https://developers.facebook.com/docs/messenger-platform/webhooks"
                       target="_blank"
@@ -527,19 +548,33 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-xs">
-                      {settings?.webhookUrl}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-xs">
+                      {settings.webhookUrl}
                     </code>
                     <Button
                       size="sm"
                       variant="secondary"
-                      onPress={() => void copyToClipboard(settings?.webhookUrl ?? '', 'Webhook URL')}
+                      onPress={() => void copyToClipboard(settings.webhookUrl, 'Webhook URL')}
                     >
                       <Copy className="h-3.5 w-3.5" />
                       Copiar
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={togglingWebhook}
+                      onPress={() => void handleRegenerateWebhookUrl()}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Nueva URL
+                    </Button>
                   </div>
+                  {/(localhost|127\.0\.0\.1|:\d+\/)/.test(settings.webhookUrl) && (
+                    <p className="text-[11px] text-muted">
+                      Nota: Meta valida webhooks únicamente en dominio público HTTPS puerto estándar 443 (por ejemplo dominio HTTPS o túnel <code className="font-mono">ngrok http 1003</code>).
+                    </p>
+                  )}
                 </div>
               ) : (
                 <Alert status="default">
@@ -547,7 +582,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                   <Alert.Content>
                     <Alert.Title className="text-xs font-semibold">Webhook inactivo</Alert.Title>
                     <Alert.Description className="text-xs">
-                      Activa el interruptor superior o guarda tus credenciales para habilitar la URL pública del webhook de Meta Messenger.
+                      Activa el interruptor superior para generar dinámicamente tu URL de webhook de Meta Messenger.
                     </Alert.Description>
                   </Alert.Content>
                 </Alert>

@@ -158,7 +158,9 @@ export function createExpressApp(
 
   app.use(createRequestLoggerMiddleware(logger));
 
-  // Rutas oficiales de Meta Webhook (/webhook/messenger)
+  // Rutas oficiales de Meta Webhook (URL dinámica /webhook/messenger/:webhookId generada al habilitar)
+  app.get('/webhook/messenger/:webhookId', controllers.messenger.verifyWebhook);
+  app.post('/webhook/messenger/:webhookId', controllers.messenger.receiveWebhook);
   app.get('/webhook/messenger', controllers.messenger.verifyWebhook);
   app.post('/webhook/messenger', controllers.messenger.receiveWebhook);
 

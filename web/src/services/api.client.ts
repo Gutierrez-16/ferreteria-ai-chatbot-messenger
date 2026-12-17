@@ -212,9 +212,15 @@ export const apiClient = {
       body: JSON.stringify({}),
     }),
 
-  testMetaHandshake: async (verifyToken: string): Promise<{ status: number; body: string }> => {
+  testMetaHandshake: async (
+    verifyToken: string,
+    webhookId?: string
+  ): Promise<{ status: number; body: string }> => {
     const challenge = 'META_CHALLENGE_OK_2026';
-    const url = `/webhook/messenger?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(
+    const basePath = webhookId
+      ? `/webhook/messenger/${encodeURIComponent(webhookId)}`
+      : '/webhook/messenger';
+    const url = `${basePath}?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(
       verifyToken
     )}&hub.challenge=${encodeURIComponent(challenge)}`;
     const res = await fetch(url);

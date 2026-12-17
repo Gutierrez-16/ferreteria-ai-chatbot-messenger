@@ -33,26 +33,63 @@ export class MessengerController {
     return hasAdmin && cfg.META_WEBHOOK_ENABLED;
   }
 
+  private isMatchingWebhookId(req: Request): boolean {
+    const cfg = ConfigSingleton.getInstance();
+    const expected = cfg.META_WEBHOOK_ID;
+    const rawParam = req.params.webhookId;
+    const provided = Array.isArray(rawParam) ? rawParam[0] : rawParam;
+
+    // Si no se ha generado ID dinámico todavía (p. ej. pruebas locales sin slug), permite la ruta base en modo test
+    if (!expected) {
+      return cfg.NODE_ENV === 'test' && !provided;
+    }
+    if (!provided) return false;
+    return MetaSignatureVerifier.verifyToken(provided, expected);
+  }
+
   /**
-   * GET /webhook/messenger
-   * Handshake oficial de verificación de Webhook de Meta Messenger Platform (tiempo constante).
+   * GET /webhook/messenger/:webhookId (y fallback amistoso en /webhook/messenger)
+   * - Si llega un navegador sin parámetros hub.*, jamás muestra "Forbidden": responde estado amigable o redirige a /configuracion.
+   * - Si llega Meta con hub.mode=subscribe, valida webhook activo + ID dinámico + Verify Token en tiempo constante.
    */
   verifyWebhook = async (req: Request, res: Response): Promise<void> => {
-    if (!(await this.isWebhookActivated())) {
-      res.status(503).json({
-        status: 'error',
-        error: {
-          code: 'WEBHOOK_DISABLED',
-          message: 'El webhook de Meta Messenger aún no está habilitado. Inicia sesión en /configuracion para activarlo.',
-        },
-      });
-      return;
-    }
-
     const cfg = ConfigSingleton.getInstance();
     const mode = req.query['hub.mode'];
     const token = typeof req.query['hub.verify_token'] === 'string' ? req.query['hub.verify_token'] : undefined;
     const challenge = req.query['hub.challenge'];
+    const isMetaChallenge = mode !== undefined || token !== undefined || challenge !== undefined;
+    const activated = await this.isWebhookActivated();
+    const idMatches = this.isMatchingWebhookId(req);
+
+    // Visita directa desde navegador o health check humano (sin parámetros de Meta)
+    if (!isMetaChallenge) {
+      if (activated && idMatches) {
+        res.status(200).json({
+          status: 'ok',
+          webhook: 'active',
+          message: 'Webhook dinámico de Meta Messenger activo y listo para verificación de Meta.',
+        });
+        return;
+      }
+
+      if (req.accepts(['html', 'json']) === 'html') {
+        res.redirect(302, '/configuracion');
+        return;
+      }
+
+      res.status(200).json({
+        status: 'inactive',
+        webhook: 'inactive',
+        message: 'Habilita el webhook de Meta Messenger en /configuracion para generar tu URL dinámica.',
+      });
+      return;
+    }
+
+    if (!activated || !idMatches) {
+      this.logger.warn({ activated, idMatches }, 'Handshake Meta recibido en webhook inactivo o URL inválida');
+      res.sendStatus(403);
+      return;
+    }
 
     if (
       mode === 'subscribe' &&
@@ -69,17 +106,16 @@ export class MessengerController {
   };
 
   /**
-   * POST /webhook/messenger
-   * Validación FAIL-CLOSED de X-Hub-Signature-256 sobre req.rawBody, ack inmediato 200 EVENT_RECEIVED
-   * y procesamiento asíncrono para evitar timeouts de 20s en Meta.
+   * POST /webhook/messenger/:webhookId
+   * Validación FAIL-CLOSED de ID dinámico y X-Hub-Signature-256 sobre req.rawBody, ack inmediato 200 EVENT_RECEIVED.
    */
   receiveWebhook = async (req: Request, res: Response): Promise<void> => {
-    if (!(await this.isWebhookActivated())) {
-      res.status(503).json({
+    if (!(await this.isWebhookActivated()) || !this.isMatchingWebhookId(req)) {
+      res.status(404).json({
         status: 'error',
         error: {
-          code: 'WEBHOOK_DISABLED',
-          message: 'El webhook de Meta Messenger aún no está habilitado. Inicia sesión en /configuracion para activarlo.',
+          code: 'WEBHOOK_NOT_ACTIVE',
+          message: 'Webhook no activo o URL de webhook inválida.',
         },
       });
       return;

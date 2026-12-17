@@ -215,6 +215,7 @@ export interface SettingsData {
   metaPageAccessTokenPreview: string;
   metaEnforceSignature: boolean;
   metaWebhookEnabled: boolean;
+  metaWebhookId?: string;
   webhookUrl: string;
 }
 
@@ -236,6 +237,7 @@ export interface UpdateSettingsPayload {
   clearMetaPageAccessToken?: boolean;
   metaEnforceSignature?: boolean;
   metaWebhookEnabled?: boolean;
+  regenerateWebhookId?: boolean;
 }
 
 export interface SimulateWebhookData {

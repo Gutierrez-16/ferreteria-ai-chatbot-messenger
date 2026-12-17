@@ -44,7 +44,7 @@ Abre **`http://localhost:1003`** en tu navegador:
    - `/productos` — Catálogo de 10 productos en soles (`S/`) con stock en tiempo real
    - `/pedidos` — Pedidos multi-producto registrados con transacción ACID
    - `/base-vectorial` — 11 FAQs indexadas en LanceDB, prueba semántica RAG y botón **+ Agregar conocimiento**
-   - `/configuracion` — Configuración en caliente de API Key de IA, credenciales de Meta Messenger y activación del **Webhook de Meta** (`/webhook/messenger`)
+   - `/configuracion` — Configuración en caliente de API Key de IA, credenciales de Meta Messenger y generación dinámica de la URL de **Webhook de Meta** (`/webhook/messenger/<id-dinamico>`)
 
 ### Modo desarrollo (recarga automática)
 ```bash
@@ -59,17 +59,13 @@ npm run dev:web
 
 ## Integración con Meta Messenger (con `ngrok`)
 
-1. Con el servidor levantado en el puerto `1003`, expón una URL HTTPS con `ngrok`:
+1. Con el servidor levantado en el puerto `1003`, expón una URL HTTPS pública en puerto estándar `443` (Meta exige HTTPS puerto `443` con dominio público; p. ej. `ngrok`):
    ```bash
    ngrok http 1003
    ```
-   Tu callback del webhook será:
-   ```text
-   https://<tu-subdominio>.ngrok-free.dev/webhook/messenger
-   ```
-2. Inicia sesión en `/login`, abre `/configuracion` → **Meta Messenger**, activa el interruptor **Habilitar Webhook de Meta Messenger** (esto habilita y muestra tu URL de callback `/webhook/messenger`), pega tu **Verify Token**, **App Secret** y **Page Access Token**, y pulsa **Guardar**.
+2. Inicia sesión en `/login`, abre `/configuracion` → **Meta Messenger**, activa el interruptor **Habilitar Webhook de Meta Messenger** (esto genera automáticamente tu URL dinámica única `https://<tu-dominio>/webhook/messenger/wh_...` con botón **Copiar** y **Nueva URL**), pega tu **Verify Token**, **App Secret** y **Page Access Token**, y pulsa **Guardar**.
 3. En [Meta for Developers](https://developers.facebook.com/apps/), crea una app de tipo **Empresa (Business)**, agrega **Messenger** y configura:
-   - **Webhooks:** pega la URL HTTPS + `/webhook/messenger` y el mismo `META_VERIFY_TOKEN`, luego pulsa **Verificar y guardar**.
+   - **Webhooks:** pega exactamente la URL dinámica generada (`https://<tu-dominio>/webhook/messenger/wh_...`) y el mismo `META_VERIFY_TOKEN`, luego pulsa **Verificar y guardar**.
    - **Tokens de acceso:** conecta tu Página de Facebook, genera el **`Page Access Token`** y suscribe el campo **`messages`** (y `messaging_postbacks`).
    - **Clave secreta (`App Secret`):** cópiala desde **Configuración de la app → Básica**.
 4. En `/configuracion` → **API de IA**, pega tu **API Key de IA** (OpenAI `sk-...`, Google Gemini `AIza...` / `AQ....`, Groq `gsk_...` u OpenRouter `sk-or-...`) y pulsa **Guardar**.
@@ -118,7 +114,7 @@ flowchart TB
 |---|---|---|
 | `GET /api/auth/status` · `POST /api/auth/register` · `login` · `logout` | Público | Registro único inicial, emisión de Access Token JWT (`HS256`) y cierre de sesión con revocación |
 | `GET /api/health` | Público | Estado de salud de MySQL y LanceDB |
-| `GET /webhook/messenger` · `POST /webhook/messenger` | Meta (habilitado desde `/configuracion`) | Handshake oficial y recepción firmada con `X-Hub-Signature-256` (bloqueado hasta registrarse y activar el webhook) |
+| `GET /webhook/messenger/:webhookId` · `POST /webhook/messenger/:webhookId` | Meta (URL dinámica generada en `/configuracion`) | Handshake oficial y recepción firmada con `X-Hub-Signature-256`; no expone ruta estática ni muestra `Forbidden` en navegador |
 | `POST /api/chat/message` · `reset` · `GET /api/chat/conversations*` | JWT Bearer | Chat autónomo, reinicio y auditoría de sesiones `WEB` y `MESSENGER` |
 | `GET/PATCH /api/products` · `GET/POST /api/orders` | JWT Bearer | Catálogo de 10 productos y registro de pedidos multi-producto ACID |
 | `GET/POST/DELETE /api/faqs` · `search` · `reindex` | JWT Bearer | Base vectorial RAG (protege las 11 FAQs base) |

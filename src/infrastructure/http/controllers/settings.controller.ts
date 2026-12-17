@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import OpenAI from 'openai';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -43,6 +44,7 @@ export const UpdateSettingsSchema = z.object({
   clearMetaPageAccessToken: z.boolean().optional(),
   metaEnforceSignature: z.boolean().optional(),
   metaWebhookEnabled: z.boolean().optional(),
+  regenerateWebhookId: z.boolean().optional(),
 });
 
 export const TestOpenAISchema = z.object({
@@ -68,12 +70,15 @@ export class SettingsController {
     private readonly logger: ILogger
   ) {}
 
-  private resolveWebhookUrl(req: Request, port: number): string {
+  private resolveWebhookUrl(req: Request, cfg: AppConfig): string {
+    if (!cfg.META_WEBHOOK_ENABLED || !cfg.META_WEBHOOK_ID) {
+      return '';
+    }
     // Express resuelve req.protocol y host de forma segura según TRUST_PROXY sin confiar en headers arbitrarios
     const protocol = req.protocol === 'https' ? 'https' : 'http';
-    const rawHost = (req.get('host') || `localhost:${port}`).replace(/[^a-zA-Z0-9.:-]/g, '');
-    const host = rawHost || `localhost:${port}`;
-    return `${protocol}://${host}/webhook/messenger`;
+    const rawHost = (req.get('host') || `localhost:${cfg.PORT}`).replace(/[^a-zA-Z0-9.:-]/g, '');
+    const host = rawHost || `localhost:${cfg.PORT}`;
+    return `${protocol}://${host}/webhook/messenger/${cfg.META_WEBHOOK_ID}`;
   }
 
   getSettings = (req: Request, res: Response): void => {
@@ -81,7 +86,7 @@ export class SettingsController {
 
     res.status(200).json({
       status: 'ok',
-      data: this.serializeSafeSettings(cfg, this.resolveWebhookUrl(req, cfg.PORT)),
+      data: this.serializeSafeSettings(cfg, this.resolveWebhookUrl(req, cfg)),
     });
   };
 
@@ -150,15 +155,23 @@ export class SettingsController {
     if (body.metaEnforceSignature !== undefined) {
       envUpdates.META_ENFORCE_SIGNATURE = String(body.metaEnforceSignature);
     }
+    const shouldEnableWebhook =
+      body.metaWebhookEnabled === true ||
+      (body.metaWebhookEnabled === undefined &&
+        (body.metaVerifyToken !== undefined ||
+          body.metaAppSecret !== undefined ||
+          body.metaPageAccessToken !== undefined ||
+          body.regenerateWebhookId === true));
+
     if (body.metaWebhookEnabled !== undefined) {
       envUpdates.META_WEBHOOK_ENABLED = String(body.metaWebhookEnabled);
-    } else if (
-      body.metaVerifyToken !== undefined ||
-      body.metaAppSecret !== undefined ||
-      body.metaPageAccessToken !== undefined
-    ) {
-      // Al guardar credenciales de Meta desde /configuracion, habilita el webhook automáticamente
+    } else if (shouldEnableWebhook) {
+      // Al guardar credenciales o regenerar URL desde /configuracion, habilita el webhook automáticamente
       envUpdates.META_WEBHOOK_ENABLED = 'true';
+    }
+
+    if (body.regenerateWebhookId === true || (shouldEnableWebhook && !prevCfg.META_WEBHOOK_ID)) {
+      envUpdates.META_WEBHOOK_ID = `wh_${crypto.randomBytes(12).toString('hex')}`;
     }
 
     const nextCfg = await ConfigSingleton.persistAndReload(envUpdates);
@@ -196,7 +209,7 @@ export class SettingsController {
     res.status(200).json({
       status: 'ok',
       data: {
-        settings: this.serializeSafeSettings(nextCfg, this.resolveWebhookUrl(req, nextCfg.PORT)),
+        settings: this.serializeSafeSettings(nextCfg, this.resolveWebhookUrl(req, nextCfg)),
         reindexedVectorDb: reindexed,
         activeLLM: {
           provider: this.llmProxy.providerName,
@@ -363,6 +376,7 @@ export class SettingsController {
       metaPageAccessTokenPreview: maskSecret(cfg.META_PAGE_ACCESS_TOKEN),
       metaEnforceSignature: cfg.META_ENFORCE_SIGNATURE,
       metaWebhookEnabled: cfg.META_WEBHOOK_ENABLED,
+      metaWebhookId: cfg.META_WEBHOOK_ENABLED ? cfg.META_WEBHOOK_ID : '',
       webhookUrl,
     };
   }
