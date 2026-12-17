@@ -66,9 +66,19 @@ export function createApiRouter(controllers: RouteControllers): Router {
     controllers.settings.testOpenAIConnection
   );
 
-  // Etapa 1: API Conversacional Chatbot con AI
-  router.post('/chat/message', validateBody(SendMessageSchema), controllers.chat.sendMessage);
-  router.post('/chat/reset', validateBody(ResetConversationSchema), controllers.chat.resetConversation);
+  // Etapa 1: API Conversacional Chatbot con AI — PROTEGIDO POR JWT FIRMADO
+  router.post(
+    '/chat/message',
+    requireAdminAuth,
+    validateBody(SendMessageSchema),
+    controllers.chat.sendMessage
+  );
+  router.post(
+    '/chat/reset',
+    requireAdminAuth,
+    validateBody(ResetConversationSchema),
+    controllers.chat.resetConversation
+  );
   router.get('/chat/conversations', requireAdminAuth, controllers.chat.listConversations);
   router.get(
     '/chat/conversations/:id/messages',
@@ -77,7 +87,7 @@ export function createApiRouter(controllers: RouteControllers): Router {
   );
 
   // Catálogo & Pedidos (MySQL)
-  router.get('/products', controllers.catalog.listProducts);
+  router.get('/products', requireAdminAuth, controllers.catalog.listProducts);
   router.patch(
     '/products/:id',
     requireAdminAuth,
@@ -94,7 +104,7 @@ export function createApiRouter(controllers: RouteControllers): Router {
   router.post('/admin/reset-demo-stock', requireAdminAuth, controllers.catalog.resetDemoStock);
 
   // Base de Datos Vectorial & FAQs (RAG)
-  router.get('/faqs', controllers.knowledge.listFaqsAndStats);
+  router.get('/faqs', requireAdminAuth, controllers.knowledge.listFaqsAndStats);
   router.post(
     '/faqs',
     requireAdminAuth,
@@ -102,7 +112,12 @@ export function createApiRouter(controllers: RouteControllers): Router {
     controllers.knowledge.createFaq
   );
   router.delete('/faqs/:id', requireAdminAuth, controllers.knowledge.deleteFaq);
-  router.post('/faqs/search', validateBody(SemanticSearchSchema), controllers.knowledge.searchSemantic);
+  router.post(
+    '/faqs/search',
+    requireAdminAuth,
+    validateBody(SemanticSearchSchema),
+    controllers.knowledge.searchSemantic
+  );
   router.post('/faqs/reindex', requireAdminAuth, controllers.knowledge.reindex);
 
   // Etapa 2: Simulador local Meta Messenger (protegido y bloqueado en producción)

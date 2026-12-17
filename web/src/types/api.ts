@@ -4,6 +4,9 @@ export interface AdminAuthStatus {
   hasAdmin: boolean;
   authenticated: boolean;
   username: string | null;
+  accessToken?: string;
+  tokenType?: 'Bearer';
+  expiresAt?: string;
 }
 
 export interface ApiEnvelope<T> {
@@ -210,6 +213,7 @@ export interface SettingsData {
   hasMetaPageAccessToken: boolean;
   metaPageAccessTokenPreview: string;
   metaEnforceSignature: boolean;
+  metaWebhookEnabled: boolean;
   webhookUrl: string;
 }
 
@@ -230,6 +234,7 @@ export interface UpdateSettingsPayload {
   metaPageAccessToken?: string;
   clearMetaPageAccessToken?: boolean;
   metaEnforceSignature?: boolean;
+  metaWebhookEnabled?: boolean;
 }
 
 export interface SimulateWebhookData {

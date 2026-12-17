@@ -35,14 +35,16 @@ npm run build
 npm start
 ```
 
-> **Precarga automática al primer inicio:** al arrancar por primera vez, el sistema crea automáticamente las 9 tablas en MySQL (incluyendo autenticación admin), inserta los **10 productos oficiales** del catálogo, carga las **11 preguntas frecuentes (FAQs)** e indexa la base de datos vectorial **LanceDB** para poder probarlo de inmediato.
+> **Precarga automática al primer inicio:** al arrancar por primera vez, el sistema crea automáticamente las 10 tablas en MySQL (incluyendo autenticación JWT), inserta los **10 productos oficiales** del catálogo, carga las **11 preguntas frecuentes (FAQs)** e indexa la base de datos vectorial **LanceDB**.
 
 Abre **`http://localhost:1003`** en tu navegador:
-- `/chat` — Chat en vivo con sesiones `WEB` y `MESSENGER` y trazas de herramientas autónomas
-- `/productos` — Catálogo de 10 productos en soles (`S/`) con stock en tiempo real
-- `/pedidos` — Pedidos multi-producto registrados con transacción ACID
-- `/base-vectorial` — 11 FAQs indexadas en LanceDB, prueba semántica RAG y botón **+ Agregar conocimiento**
-- `/configuracion` — Registro inicial único de cuenta administradora (usuario y contraseña con cookie `HttpOnly`) y configuración en caliente de API Key de IA y Meta Messenger
+1. **Pantalla de Registro / Login (`/registro` y `/login`, layout independiente):** al primer ingreso creas tu única cuenta administradora; al autenticarte se emite un **Access Token JWT firmado (`HS256`)** guardado en `localStorage` (`Authorization: Bearer`) y revocable en MySQL.
+2. **Panel Principal (tras iniciar sesión):**
+   - `/chat` — Chat en vivo con sesiones `WEB` y `MESSENGER` y trazas de herramientas autónomas
+   - `/productos` — Catálogo de 10 productos en soles (`S/`) con stock en tiempo real
+   - `/pedidos` — Pedidos multi-producto registrados con transacción ACID
+   - `/base-vectorial` — 11 FAQs indexadas en LanceDB, prueba semántica RAG y botón **+ Agregar conocimiento**
+   - `/configuracion` — Configuración en caliente de API Key de IA, credenciales de Meta Messenger y activación del **Webhook de Meta** (`/webhook/messenger`)
 
 ### Modo desarrollo (recarga automática)
 ```bash
@@ -104,7 +106,7 @@ flowchart TB
 
 ## Base de Datos (MySQL + Base Vectorial)
 
-- **MySQL 8 (9 tablas):** `users`, `products` (10 productos con `CHECK stock >= 0`), `conversations`, `messages` (historial contextual de 16 mensajes e idempotencia por `mid`), `orders` + `order_items` (registro atómico con `ORDER BY id ASC FOR UPDATE`), `faq_documents`, y `admin_users` + `admin_sessions` (registro único inicial con hash `scrypt` y sesiones `HttpOnly`).
+- **MySQL 8 (10 tablas):** `users`, `products` (10 productos con `CHECK stock >= 0`), `conversations`, `messages` (historial contextual de 16 mensajes e idempotencia por `mid`), `orders` + `order_items` (registro atómico con `ORDER BY id ASC FOR UPDATE`), `faq_documents`, y `admin_users` + `admin_sessions` + `app_keys` (registro único inicial con hash `scrypt`, firma JWT `HS256` y revocación por `jti`).
 - **LanceDB (Base Vectorial RAG):** indexa las 11 FAQs sobre productos, servicios y horarios (más cualquier conocimiento nuevo agregado desde `/base-vectorial`) para búsqueda por similitud coseno en lenguaje natural, manteniendo precios y stock siempre en tiempo real desde MySQL.
 
 ---
@@ -113,24 +115,19 @@ flowchart TB
 
 | Método y Ruta | Acceso | Descripción |
 |---|---|---|
-| `GET /webhook/messenger` | Meta | Verificación oficial (`hub.verify_token` → `hub.challenge`) |
-| `POST /webhook/messenger` | Meta (HMAC) | Recepción firmada con `X-Hub-Signature-256`, ACK `200` inmediato y respuesta vía Graph API `v22.0` |
-| `POST /api/chat/message` | Público | Procesa un mensaje con decisión autónoma de herramientas y retorna respuesta + trazas |
-| `POST /api/chat/reset` | Público | Reinicia la sesión activa del usuario |
-| `GET /api/products` | Público | Lista o busca (`?q=`) los 10 productos en MySQL |
-| `GET /api/faqs` · `POST /api/faqs/search` | Público | Lista FAQs, estadísticas LanceDB y ejecuta búsqueda semántica RAG |
+| `GET /api/auth/status` · `POST /api/auth/register` · `login` · `logout` | Público | Registro único inicial, emisión de Access Token JWT (`HS256`) y cierre de sesión con revocación |
 | `GET /api/health` | Público | Estado de salud de MySQL y LanceDB |
-| `GET /api/auth/status` · `POST /api/auth/register` · `login` · `logout` | Público | Registro único inicial de administrador e inicio/cierre de sesión con cookie `HttpOnly` |
-| `GET/PUT /api/settings` · `POST /api/settings/test-openai` | Admin | Configuración en caliente (`.env` atómico `0600`) y prueba de conectividad IA |
-| `GET/POST /api/orders` · `PATCH /api/products/:id` | Admin | Gestión de pedidos ACID y edición de catálogo |
-| `GET /api/chat/conversations*` | Admin | Auditoría de sesiones `WEB` y `MESSENGER` |
-| `POST/DELETE /api/faqs` · `POST /api/faqs/reindex` | Admin | Alta/baja de conocimiento RAG (protege las 11 FAQs base) y reindexación |
+| `GET /webhook/messenger` · `POST /webhook/messenger` | Meta (habilitado desde `/configuracion`) | Handshake oficial y recepción firmada con `X-Hub-Signature-256` (bloqueado hasta registrarse y activar el webhook) |
+| `POST /api/chat/message` · `reset` · `GET /api/chat/conversations*` | JWT Bearer | Chat autónomo, reinicio y auditoría de sesiones `WEB` y `MESSENGER` |
+| `GET/PATCH /api/products` · `GET/POST /api/orders` | JWT Bearer | Catálogo de 10 productos y registro de pedidos multi-producto ACID |
+| `GET/POST/DELETE /api/faqs` · `search` · `reindex` | JWT Bearer | Base vectorial RAG (protege las 11 FAQs base) |
+| `GET/PUT /api/settings` · `POST /api/settings/test-openai` | JWT Bearer | Configuración en caliente (`.env` atómico `0600`), activación del webhook y prueba de IA |
 
 ---
 
 ## Seguridad y Pruebas Automatizadas
 
-- **Seguridad aplicada:** registro único de cuenta administradora (`scrypt` + sal aleatoria) e inicio de sesión con cookie `HttpOnly` persistida en `admin_sessions` (sin claves admin sueltas en `.env`), defensa SSRF y anti-exfiltración de API Keys en URLs personalizadas, validación inmutable `X-Hub-Signature-256` en producción, escritura atómica `chmod 600` sobre `.env` (sin permitir modificar variables `DB_*`), CORS estricto, Helmet CSP, rate limiting diferenciado antes del parser JSON, consultas SQL parametrizadas y redacción de secretos en logs.
+- **Seguridad aplicada:** layout separado de registro inicial único y login (`/registro`, `/login`) con hash `scrypt` + sal aleatoria, **Access Token JWT firmado `HS256`** (`Authorization: Bearer`, revocable en `admin_sessions`), webhook de Meta deshabilitado por defecto hasta activar desde `/configuracion`, defensa SSRF y anti-exfiltración de API Keys, validación inmutable `X-Hub-Signature-256` en producción, escritura atómica `chmod 600` sobre `.env`, CORS estricto, Helmet CSP y rate limiting diferenciado.
 - **Ejecutar pruebas (23 pruebas unitarias, E2E y de seguridad):**
   ```bash
   npm test

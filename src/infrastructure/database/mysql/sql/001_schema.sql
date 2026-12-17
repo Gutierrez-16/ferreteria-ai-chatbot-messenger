@@ -147,3 +147,10 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   CONSTRAINT fk_admin_sessions_user
     FOREIGN KEY (admin_user_id) REFERENCES admin_users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS app_keys (
+  key_name VARCHAR(64) NOT NULL,
+  key_value VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (key_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

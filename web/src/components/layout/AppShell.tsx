@@ -2,6 +2,7 @@ import { Button, Chip } from '@heroui/react';
 import {
   Bot,
   Database,
+  LogOut,
   Menu,
   MessageSquare,
   Moon,
@@ -19,6 +20,8 @@ interface AppShellProps {
   onSelectSection: (section: NavSection) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  username?: string | null;
+  onLogout?: () => void;
   health: HealthData | null;
   counts: {
     products: number;
@@ -41,6 +44,8 @@ export function AppShell({
   onSelectSection,
   theme,
   onToggleTheme,
+  username,
+  onLogout,
   health,
   counts,
   children,
@@ -230,6 +235,18 @@ export function AppShell({
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
+
+            {onLogout && (
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label={`Cerrar sesión (${username ?? 'admin'})`}
+                onPress={onLogout}
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </header>
 

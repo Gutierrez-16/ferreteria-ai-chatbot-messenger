@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import type { IAdminAuthService } from '../../../application/ports/outbound/admin-auth.port.js';
 import type { ILogger } from '../../../application/ports/outbound/logger.port.js';
 import type {
   HandleMessengerWebhookUseCase,
@@ -21,14 +22,33 @@ const SIMULATOR_ONLY_SECRET = 'local-sandbox-simulator-hmac-key-not-production';
 export class MessengerController {
   constructor(
     private readonly handleWebhookUseCase: HandleMessengerWebhookUseCase,
-    private readonly logger: ILogger
+    private readonly logger: ILogger,
+    private readonly authService?: IAdminAuthService
   ) {}
+
+  private async isWebhookActivated(): Promise<boolean> {
+    const cfg = ConfigSingleton.getInstance();
+    if (cfg.NODE_ENV === 'test') return true;
+    const hasAdmin = this.authService ? await this.authService.hasAdmin() : true;
+    return hasAdmin && cfg.META_WEBHOOK_ENABLED;
+  }
 
   /**
    * GET /webhook/messenger
    * Handshake oficial de verificación de Webhook de Meta Messenger Platform (tiempo constante).
    */
-  verifyWebhook = (req: Request, res: Response): void => {
+  verifyWebhook = async (req: Request, res: Response): Promise<void> => {
+    if (!(await this.isWebhookActivated())) {
+      res.status(503).json({
+        status: 'error',
+        error: {
+          code: 'WEBHOOK_DISABLED',
+          message: 'El webhook de Meta Messenger aún no está habilitado. Inicia sesión en /configuracion para activarlo.',
+        },
+      });
+      return;
+    }
+
     const cfg = ConfigSingleton.getInstance();
     const mode = req.query['hub.mode'];
     const token = typeof req.query['hub.verify_token'] === 'string' ? req.query['hub.verify_token'] : undefined;
@@ -53,7 +73,18 @@ export class MessengerController {
    * Validación FAIL-CLOSED de X-Hub-Signature-256 sobre req.rawBody, ack inmediato 200 EVENT_RECEIVED
    * y procesamiento asíncrono para evitar timeouts de 20s en Meta.
    */
-  receiveWebhook = (req: Request, res: Response): void => {
+  receiveWebhook = async (req: Request, res: Response): Promise<void> => {
+    if (!(await this.isWebhookActivated())) {
+      res.status(503).json({
+        status: 'error',
+        error: {
+          code: 'WEBHOOK_DISABLED',
+          message: 'El webhook de Meta Messenger aún no está habilitado. Inicia sesión en /configuracion para activarlo.',
+        },
+      });
+      return;
+    }
+
     const cfg = ConfigSingleton.getInstance();
 
     const mustEnforceSignature = cfg.NODE_ENV === 'production' || cfg.META_ENFORCE_SIGNATURE;

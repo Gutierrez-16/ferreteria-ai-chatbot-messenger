@@ -6,11 +6,16 @@ import type {
 } from '../../application/ports/outbound/admin-auth.port.js';
 import type { AdminSession } from '../../domain/entities/admin-user.entity.js';
 import { ForbiddenError, UnauthorizedError, ValidationError } from '../../domain/errors/domain-error.js';
+import { Hs256JwtSigner } from '../security/jwt.util.js';
 
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
+const SESSION_TTL_SEC = 7 * 24 * 60 * 60; // 7 días
 
 interface CountRow extends RowDataPacket {
   total: number;
+}
+
+interface KeyRow extends RowDataPacket {
+  key_value: string;
 }
 
 interface AdminUserRow extends RowDataPacket {
@@ -42,12 +47,30 @@ function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function hashSessionToken(rawToken: string): string {
-  return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
+function hashTokenId(jti: string): string {
+  return crypto.createHash('sha256').update(jti, 'utf8').digest('hex');
 }
 
 export class MySQLAdminAuthService implements IAdminAuthService {
+  private cachedSigningSecret: string | null = null;
+
   constructor(private readonly pool: Pool) {}
+
+  private async getSigningSecret(): Promise<string> {
+    if (this.cachedSigningSecret) return this.cachedSigningSecret;
+    const generated = crypto.randomBytes(32).toString('hex');
+    await this.pool.execute(
+      'INSERT IGNORE INTO app_keys (key_name, key_value) VALUES (?, ?)',
+      ['jwt_signing_secret', generated]
+    );
+    const [rows] = await this.pool.execute<KeyRow[]>(
+      'SELECT key_value FROM app_keys WHERE key_name = ? LIMIT 1',
+      ['jwt_signing_secret']
+    );
+    const secret = rows[0]?.key_value || generated;
+    this.cachedSigningSecret = secret;
+    return secret;
+  }
 
   async hasAdmin(): Promise<boolean> {
     const [rows] = await this.pool.execute<CountRow[]>('SELECT COUNT(*) AS total FROM admin_users');
@@ -81,7 +104,7 @@ export class MySQLAdminAuthService implements IAdminAuthService {
       const adminUserId = Number(inserted.insertId);
       await conn.commit();
 
-      return this.issueSession(adminUserId, cleanUser, new Date());
+      return this.issueSignedSession(adminUserId, cleanUser, new Date());
     } catch (err) {
       await conn.rollback();
       throw err;
@@ -101,22 +124,27 @@ export class MySQLAdminAuthService implements IAdminAuthService {
       throw new UnauthorizedError('Usuario o contraseña incorrectos.');
     }
 
-    return this.issueSession(Number(user.id), user.username, new Date(user.created_at));
+    return this.issueSignedSession(Number(user.id), user.username, new Date(user.created_at));
   }
 
-  async verifySessionToken(rawToken: string | undefined): Promise<AdminSession | null> {
-    if (!rawToken || rawToken.length < 32) return null;
-    const tokenHash = hashSessionToken(rawToken);
+  async verifyAccessToken(accessToken: string | undefined): Promise<AdminSession | null> {
+    if (!accessToken || accessToken.length < 20) return null;
+    const secret = await this.getSigningSecret();
+    const payload = Hs256JwtSigner.verify(accessToken, secret);
+    if (!payload) return null;
+
+    const tokenHash = hashTokenId(payload.jti);
     const [rows] = await this.pool.execute<AdminSessionRow[]>(
       `SELECT s.admin_user_id, u.username, s.expires_at
        FROM admin_sessions s
        INNER JOIN admin_users u ON u.id = s.admin_user_id
-       WHERE s.token_hash = ? AND s.expires_at > NOW()
+       WHERE s.token_hash = ? AND s.admin_user_id = ? AND s.expires_at > NOW()
        LIMIT 1`,
-      [tokenHash]
+      [tokenHash, payload.sub]
     );
     const row = rows[0];
     if (!row) return null;
+
     return {
       adminUserId: Number(row.admin_user_id),
       username: row.username,
@@ -124,30 +152,47 @@ export class MySQLAdminAuthService implements IAdminAuthService {
     };
   }
 
-  async logout(rawToken: string | undefined): Promise<void> {
-    if (!rawToken) return;
-    const tokenHash = hashSessionToken(rawToken);
-    await this.pool.execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash]);
+  async logout(accessToken: string | undefined): Promise<void> {
+    if (!accessToken) return;
+    const secret = await this.getSigningSecret();
+    const payload = Hs256JwtSigner.verify(accessToken, secret);
+    if (!payload) return;
+    await this.pool.execute('DELETE FROM admin_sessions WHERE token_hash = ?', [
+      hashTokenId(payload.jti),
+    ]);
   }
 
-  private async issueSession(
+  private async issueSignedSession(
     adminUserId: number,
     username: string,
     createdAt: Date
   ): Promise<AuthSessionIssued> {
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = hashSessionToken(rawToken);
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    const secret = await this.getSigningSecret();
+    const jti = crypto.randomBytes(24).toString('hex');
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expSec = nowSec + SESSION_TTL_SEC;
+    const expiresAt = new Date(expSec * 1000);
+
+    const accessToken = Hs256JwtSigner.sign(
+      {
+        sub: adminUserId,
+        username,
+        jti,
+        iat: nowSec,
+        exp: expSec,
+      },
+      secret
+    );
 
     await this.pool.execute('DELETE FROM admin_sessions WHERE expires_at <= NOW()');
     await this.pool.execute(
       'INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at) VALUES (?, ?, ?)',
-      [adminUserId, tokenHash, expiresAt]
+      [adminUserId, hashTokenId(jti), expiresAt]
     );
 
     return {
       user: { id: adminUserId, username, createdAt },
-      rawToken,
+      accessToken,
       expiresAt,
     };
   }

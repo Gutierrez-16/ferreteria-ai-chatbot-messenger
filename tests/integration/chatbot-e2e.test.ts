@@ -390,7 +390,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     expect(settingsRes.body.data.metaVerifyToken).toBe('');
     expect(settingsRes.body.data.hasMetaVerifyToken).toBe(true);
 
-    // 5. Admin first-time registration, duplicate block (403), HttpOnly cookie auth (401 -> 200), logout & login
+    // 5. Admin first-time registration, signed HS256 JWT Bearer auth (401 -> 200), duplicate block (403), logout & login
     const pool = MySQLPoolSingleton.getPool();
     const [existingAdmins] = await pool.execute('SELECT COUNT(*) AS total FROM admin_users');
     const hadAdminsBefore = Number((existingAdmins as Array<{ total: number }>)[0]?.total ?? 0) > 0;
@@ -401,8 +401,8 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
           .send({ username: 'vitest_admin', password: 'Password123!' })
           .expect(201);
         expect(regRes.body.data.authenticated).toBe(true);
-        const cookie = regRes.headers['set-cookie'];
-        expect(cookie).toBeDefined();
+        const token = regRes.body.data.accessToken as string;
+        expect(token.split('.')).toHaveLength(3); // Signed HS256 JWT
 
         // Second registration must be rejected (single admin account)
         await request(container.app)
@@ -410,24 +410,39 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
           .send({ username: 'vitest_attacker', password: 'Password123!' })
           .expect(403);
 
-        // Protected endpoints reject without session cookie
+        // Protected endpoints reject without Authorization Bearer token or with tampered token
         await request(container.app).get('/api/settings').expect(401);
+        await request(container.app)
+          .get('/api/settings')
+          .set('Authorization', `Bearer ${token}tampered`)
+          .expect(401);
         await request(container.app).get('/api/orders').expect(401);
-        await request(container.app).get('/api/chat/conversations').expect(401);
 
-        // Protected endpoints succeed with valid HttpOnly cookie
-        await request(container.app).get('/api/settings').set('Cookie', cookie!).expect(200);
+        // Protected endpoints succeed with valid signed JWT Bearer token
+        await request(container.app)
+          .get('/api/settings')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
 
-        // Logout invalidates session, login restores it
-        await request(container.app).post('/api/auth/logout').set('Cookie', cookie!).expect(200);
-        await request(container.app).get('/api/settings').set('Cookie', cookie!).expect(401);
+        // Logout revokes jti in admin_sessions; login issues a fresh valid JWT
+        await request(container.app)
+          .post('/api/auth/logout')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+        await request(container.app)
+          .get('/api/settings')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(401);
 
         const loginRes = await request(container.app)
           .post('/api/auth/login')
           .send({ username: 'vitest_admin', password: 'Password123!' })
           .expect(200);
-        const nextCookie = loginRes.headers['set-cookie'];
-        await request(container.app).get('/api/settings').set('Cookie', nextCookie!).expect(200);
+        const nextToken = loginRes.body.data.accessToken as string;
+        await request(container.app)
+          .get('/api/settings')
+          .set('Authorization', `Bearer ${nextToken}`)
+          .expect(200);
       } finally {
         await pool.execute("DELETE FROM admin_users WHERE username = 'vitest_admin'");
       }

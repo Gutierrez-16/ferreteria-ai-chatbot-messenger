@@ -1,7 +1,7 @@
 import { Toast } from '@heroui/react';
 import { useCallback, useEffect, useState } from 'react';
+import { AuthPage } from '@/components/auth/AuthPage';
 import { ChatView } from '@/components/chat/ChatView';
-import { AdminGateCard } from '@/components/common/AdminGateCard';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
 import { OrdersView } from '@/components/orders/OrdersView';
@@ -28,11 +28,12 @@ const SECTION_TO_PATH: Record<NavSection, string> = {
 };
 
 function resolveSectionFromPathname(pathname: string): NavSection {
-  const clean = decodeURIComponent(pathname || '/')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\/+$/, '') || '/';
+  const clean =
+    decodeURIComponent(pathname || '/')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\/+$/, '') || '/';
 
   if (clean === '/productos' || clean === '/catalogo') return 'products';
   if (clean === '/pedidos' || clean === '/ordenes') return 'orders';
@@ -52,16 +53,18 @@ export function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const [products, setProducts] = useState<ProductItem[]>([]);
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [faqs, setFaqs] = useState<FaqItem[]>([]);
-  const [vectorStats, setVectorStats] = useState<VectorStats | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [adminAuth, setAdminAuth] = useState<AdminAuthStatus>({
     hasAdmin: false,
     authenticated: false,
     username: null,
   });
+
+  const [health, setHealth] = useState<HealthData | null>(null);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [vectorStats, setVectorStats] = useState<VectorStats | null>(null);
 
   const navigateTo = useCallback((next: NavSection) => {
     setSectionState(next);
@@ -76,9 +79,6 @@ export function App() {
       setSectionState(resolveSectionFromPathname(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
-    if (window.location.pathname === '/' || window.location.pathname === '') {
-      window.history.replaceState({ section: 'chat' }, '', SECTION_TO_PATH.chat);
-    }
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
@@ -98,12 +98,29 @@ export function App() {
       nextAuth = { hasAdmin: true, authenticated: false, username: null };
     }
     setAdminAuth(nextAuth);
+    setAuthReady(true);
+
+    if (!nextAuth.authenticated) {
+      const authPath = nextAuth.hasAdmin ? '/login' : '/registro';
+      if (window.location.pathname !== authPath) {
+        window.history.replaceState({ auth: true }, '', authPath);
+      }
+      return;
+    }
+
+    if (
+      window.location.pathname === '/' ||
+      window.location.pathname === '/login' ||
+      window.location.pathname === '/registro'
+    ) {
+      window.history.replaceState({ section: 'chat' }, '', SECTION_TO_PATH.chat);
+    }
 
     const [h, p, f, o] = await Promise.allSettled([
       apiClient.getHealth(),
       apiClient.listProducts(),
       apiClient.getFaqsAndStats(),
-      nextAuth.authenticated ? apiClient.listOrders() : Promise.resolve<OrderRecord[]>([]),
+      apiClient.listOrders(),
     ]);
 
     if (h.status === 'fulfilled') setHealth(h.value);
@@ -119,60 +136,84 @@ export function App() {
     void refreshAll();
   }, [refreshAll]);
 
+  const handleAuthenticated = async (isFirstRegister: boolean) => {
+    if (isFirstRegister) {
+      navigateTo('settings');
+    } else {
+      navigateTo('chat');
+    }
+    await refreshAll();
+  };
+
+  const handleLogout = async () => {
+    try {
+      await apiClient.logoutAdmin();
+    } catch {
+      // noop
+    }
+    apiClient.clearAccessToken();
+    setOrders([]);
+    setProducts([]);
+    setFaqs([]);
+    setVectorStats(null);
+    await refreshAll();
+  };
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
   return (
     <>
       <Toast.Provider placement="bottom end" />
-      <AppShell
-        activeSection={section}
-        onSelectSection={navigateTo}
-        theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        health={health}
-        counts={{
-          products: products.length,
-          orders: orders.length,
-          faqs: faqs.length,
-        }}
-      >
-        <ErrorBoundary>
-          {section === 'chat' && (
-            <ChatView
-              health={health}
-              adminUnlocked={adminAuth.authenticated}
-              onDataChanged={refreshAll}
-              onOpenSettings={() => navigateTo('settings')}
-            />
-          )}
-          {section === 'products' && <ProductsView products={products} onRefresh={refreshAll} />}
-          {section === 'orders' &&
-            (adminAuth.authenticated ? (
+      <ErrorBoundary>
+        {!authReady ? (
+          <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted">
+            Cargando...
+          </div>
+        ) : !adminAuth.authenticated ? (
+          <AuthPage
+            authStatus={adminAuth}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onAuthenticated={handleAuthenticated}
+          />
+        ) : (
+          <AppShell
+            activeSection={section}
+            onSelectSection={navigateTo}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            username={adminAuth.username}
+            onLogout={() => void handleLogout()}
+            health={health}
+            counts={{
+              products: products.length,
+              orders: orders.length,
+              faqs: faqs.length,
+            }}
+          >
+            {section === 'chat' && (
+              <ChatView
+                health={health}
+                adminUnlocked={adminAuth.authenticated}
+                onDataChanged={refreshAll}
+                onOpenSettings={() => navigateTo('settings')}
+              />
+            )}
+            {section === 'products' && <ProductsView products={products} onRefresh={refreshAll} />}
+            {section === 'orders' && (
               <OrdersView
                 orders={orders}
                 onRefresh={refreshAll}
                 onGoToChat={() => navigateTo('chat')}
               />
-            ) : (
-              <AdminGateCard
-                authStatus={adminAuth}
-                sectionLabel="Pedidos"
-                onAuthenticated={refreshAll}
-              />
-            ))}
-          {section === 'vector' && (
-            <VectorDbView faqs={faqs} stats={vectorStats} onRefresh={refreshAll} />
-          )}
-          {section === 'settings' &&
-            (adminAuth.authenticated ? (
-              <SettingsView health={health} onConfigUpdated={refreshAll} />
-            ) : (
-              <AdminGateCard
-                authStatus={adminAuth}
-                sectionLabel="Configuración"
-                onAuthenticated={refreshAll}
-              />
-            ))}
-        </ErrorBoundary>
-      </AppShell>
+            )}
+            {section === 'vector' && (
+              <VectorDbView faqs={faqs} stats={vectorStats} onRefresh={refreshAll} />
+            )}
+            {section === 'settings' && <SettingsView health={health} onConfigUpdated={refreshAll} />}
+          </AppShell>
+        )}
+      </ErrorBoundary>
     </>
   );
 }

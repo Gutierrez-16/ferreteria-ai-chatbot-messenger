@@ -42,6 +42,7 @@ export const UpdateSettingsSchema = z.object({
   metaPageAccessToken: z.string().trim().max(400).optional(),
   clearMetaPageAccessToken: z.boolean().optional(),
   metaEnforceSignature: z.boolean().optional(),
+  metaWebhookEnabled: z.boolean().optional(),
 });
 
 export const TestOpenAISchema = z.object({
@@ -148,6 +149,16 @@ export class SettingsController {
     }
     if (body.metaEnforceSignature !== undefined) {
       envUpdates.META_ENFORCE_SIGNATURE = String(body.metaEnforceSignature);
+    }
+    if (body.metaWebhookEnabled !== undefined) {
+      envUpdates.META_WEBHOOK_ENABLED = String(body.metaWebhookEnabled);
+    } else if (
+      body.metaVerifyToken !== undefined ||
+      body.metaAppSecret !== undefined ||
+      body.metaPageAccessToken !== undefined
+    ) {
+      // Al guardar credenciales de Meta desde /configuracion, habilita el webhook automáticamente
+      envUpdates.META_WEBHOOK_ENABLED = 'true';
     }
 
     const nextCfg = await ConfigSingleton.persistAndReload(envUpdates);
@@ -351,6 +362,7 @@ export class SettingsController {
       hasMetaPageAccessToken: Boolean(cfg.META_PAGE_ACCESS_TOKEN),
       metaPageAccessTokenPreview: maskSecret(cfg.META_PAGE_ACCESS_TOKEN),
       metaEnforceSignature: cfg.META_ENFORCE_SIGNATURE,
+      metaWebhookEnabled: cfg.META_WEBHOOK_ENABLED,
       webhookUrl,
     };
   }

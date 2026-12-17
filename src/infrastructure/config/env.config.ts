@@ -60,6 +60,11 @@ const EnvSchema = z.object({
     .optional()
     .default('true')
     .transform((v) => v.toLowerCase() !== 'false'),
+  META_WEBHOOK_ENABLED: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((v) => v.toLowerCase() === 'true' || v === '1'),
 
   CONVERSATION_HISTORY_LIMIT: z.coerce.number().int().min(4).max(100).default(20),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
@@ -81,6 +86,7 @@ const ALLOWED_RUNTIME_ENV_KEYS = new Set<string>([
   'META_APP_SECRET',
   'META_PAGE_ACCESS_TOKEN',
   'META_ENFORCE_SIGNATURE',
+  'META_WEBHOOK_ENABLED',
 ]);
 
 export type AppConfig = z.infer<typeof EnvSchema> & {

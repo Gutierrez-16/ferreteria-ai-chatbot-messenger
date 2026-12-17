@@ -181,7 +181,7 @@ export async function buildApplicationContainer(
       searchKnowledgeBaseUseCase,
       indexKnowledgeBaseUseCase
     ),
-    messenger: new MessengerController(handleMessengerWebhookUseCase, logger),
+    messenger: new MessengerController(handleMessengerWebhookUseCase, logger, adminAuthService),
     settings: new SettingsController(llmProxy, embeddingProxy, indexKnowledgeBaseUseCase, logger),
   };
 

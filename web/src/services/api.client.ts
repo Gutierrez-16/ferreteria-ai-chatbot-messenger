@@ -26,17 +26,36 @@ export class ApiClientError extends Error {
   }
 }
 
+const ACCESS_TOKEN_STORAGE_KEY = 'ferreteria_access_token';
+
+function getStoredAccessToken(): string {
+  try {
+    return window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = getStoredAccessToken();
   const response = await fetch(url, {
-    credentials: 'same-origin',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
 
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
+
+  if (response.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/register') {
+    try {
+      window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    } catch {
+      // noop
+    }
+  }
 
   if (!response.ok || !payload || payload.status === 'error') {
     throw new ApiClientError(
@@ -50,6 +69,24 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
+  setAccessToken: (token: string) => {
+    try {
+      const cleaned = token.trim();
+      if (cleaned) window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, cleaned);
+      else window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    } catch {
+      // noop
+    }
+  },
+
+  clearAccessToken: () => {
+    try {
+      window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    } catch {
+      // noop
+    }
+  },
+
   getAuthStatus: () => requestJson<AdminAuthStatus>('/api/auth/status'),
 
   registerAdmin: (payload: { username: string; password: string }) =>

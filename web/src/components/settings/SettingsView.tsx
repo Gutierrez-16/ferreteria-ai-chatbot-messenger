@@ -81,6 +81,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
   const [metaPageToken, setMetaPageToken] = useState('');
   const [showPageToken, setShowPageToken] = useState(false);
   const [metaEnforceSig, setMetaEnforceSig] = useState(true);
+  const [metaWebhookEnabled, setMetaWebhookEnabled] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
   const [handshakeResult, setHandshakeResult] = useState<{ status: number; body: string } | null>(
     null
@@ -104,6 +105,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       if (data.aiBaseUrl) setShowCustomEndpoint(true);
       setMetaVerifyToken(data.metaVerifyToken || '');
       setMetaEnforceSig(data.metaEnforceSignature);
+      setMetaWebhookEnabled(Boolean(data.metaWebhookEnabled));
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : 'No se pudo cargar la configuración');
     } finally {
@@ -195,8 +197,10 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
         ...(metaAppSecret.trim() ? { metaAppSecret: metaAppSecret.trim() } : {}),
         ...(metaPageToken.trim() ? { metaPageAccessToken: metaPageToken.trim() } : {}),
         metaEnforceSignature: metaEnforceSig,
+        metaWebhookEnabled: true,
       });
       setSettings(res.settings);
+      setMetaWebhookEnabled(Boolean(res.settings.metaWebhookEnabled));
       setMetaAppSecret('');
       setMetaPageToken('');
       await onConfigUpdated();
@@ -568,6 +572,38 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                     </Button>
                   </div>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary px-3.5 py-2.5">
+                <div className="space-y-0.5">
+                  <span className="block text-xs font-medium">
+                    Habilitar Webhook de Meta Messenger (<code>/webhook/messenger</code>)
+                  </span>
+                  <span className="block text-[11px] text-muted">
+                    {metaWebhookEnabled
+                      ? 'Activo: Meta puede verificar y enviar mensajes al bot.'
+                      : 'Deshabilitado hasta que guardes tu configuración o actives este interruptor.'}
+                  </span>
+                </div>
+                <Switch
+                  aria-label="Habilitar Webhook de Meta Messenger"
+                  isSelected={metaWebhookEnabled}
+                  onChange={async (checked) => {
+                    setMetaWebhookEnabled(checked);
+                    try {
+                      const res = await apiClient.updateSettings({ metaWebhookEnabled: checked });
+                      setSettings(res.settings);
+                      toast.success(checked ? 'Webhook de Meta habilitado' : 'Webhook de Meta deshabilitado');
+                    } catch {
+                      setMetaWebhookEnabled(!checked);
+                      toast.danger('No se pudo actualizar el estado del webhook');
+                    }
+                  }}
+                >
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch>
               </div>
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary px-3.5 py-2.5">
