@@ -19,6 +19,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     process.env.AI_PROVIDER = 'fallback';
+    process.env.ADMIN_ACCESS_KEY = '';
     ConfigSingleton.resetForTesting();
     container = await buildApplicationContainer({ autoBootstrapData: true });
     await runSeed({ resetStock: true });
