@@ -108,12 +108,11 @@ export function App() {
       return;
     }
 
-    if (
-      window.location.pathname === '/' ||
-      window.location.pathname === '/login' ||
-      window.location.pathname === '/registro'
-    ) {
-      window.history.replaceState({ section: 'chat' }, '', SECTION_TO_PATH.chat);
+    const resolvedSection = resolveSectionFromPathname(window.location.pathname);
+    setSectionState(resolvedSection);
+    const canonicalPath = SECTION_TO_PATH[resolvedSection];
+    if (window.location.pathname !== canonicalPath) {
+      window.history.replaceState({ section: resolvedSection }, '', canonicalPath);
     }
 
     const [h, p, f, o] = await Promise.allSettled([
@@ -136,12 +135,17 @@ export function App() {
     void refreshAll();
   }, [refreshAll]);
 
-  const handleAuthenticated = async (isFirstRegister: boolean) => {
-    if (isFirstRegister) {
-      navigateTo('settings');
-    } else {
-      navigateTo('chat');
-    }
+  const handleRegistered = (registeredUsername: string) => {
+    setAdminAuth({
+      hasAdmin: true,
+      authenticated: false,
+      username: registeredUsername,
+    });
+    window.history.replaceState({ auth: true }, '', '/login');
+  };
+
+  const handleAuthenticated = async () => {
+    navigateTo('chat');
     await refreshAll();
   };
 
@@ -174,6 +178,7 @@ export function App() {
             authStatus={adminAuth}
             theme={theme}
             onToggleTheme={toggleTheme}
+            onRegistered={handleRegistered}
             onAuthenticated={handleAuthenticated}
           />
         ) : (

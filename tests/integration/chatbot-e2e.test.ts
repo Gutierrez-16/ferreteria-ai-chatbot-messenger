@@ -13,8 +13,11 @@ import { MetaSignatureVerifier } from '../../src/infrastructure/messenger/meta-s
 
 describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + Meta Messenger)', () => {
   let container: AppContainer;
+  let adminToken = '';
   const testUser = `vitest-user-${crypto.randomBytes(4).toString('hex')}`;
   const messengerPsid = `vitest-psid-${crypto.randomBytes(4).toString('hex')}`;
+
+  const authHeader = () => ({ Authorization: `Bearer ${adminToken}` });
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
@@ -23,11 +26,23 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     container = await buildApplicationContainer({ autoBootstrapData: true });
     const pool = MySQLPoolSingleton.getPool();
     await pool.execute("DELETE FROM admin_users WHERE username LIKE 'vitest_%'");
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = `scrypt:${salt}:${crypto.scryptSync('VitestPass123!', salt, 64).toString('hex')}`;
+    await pool.execute('INSERT INTO admin_users (username, password_hash) VALUES (?, ?)', [
+      'vitest_runner',
+      hash,
+    ]);
+    const loginRes = await request(container.app)
+      .post('/api/auth/login')
+      .send({ username: 'vitest_runner', password: 'VitestPass123!' })
+      .expect(200);
+    adminToken = loginRes.body.data.accessToken as string;
     await runSeed({ resetStock: true });
   });
 
   afterAll(async () => {
     const pool = MySQLPoolSingleton.getPool();
+    await pool.execute("DELETE FROM admin_users WHERE username LIKE 'vitest_%'");
     await pool.execute(
       `DELETE o FROM orders o
        INNER JOIN users u ON u.id = o.user_id
@@ -47,7 +62,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   });
 
   it('GET /api/products returns all 10 seeded hardware store products', async () => {
-    const res = await request(container.app).get('/api/products').expect(200);
+    const res = await request(container.app).get('/api/products').set(authHeader()).expect(200);
     expect(res.body.data).toHaveLength(10);
     expect(res.body.data[0].sku).toBe('FER-CEM-001');
   });
@@ -55,6 +70,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('POST /api/faqs/search retrieves relevant FAQs via vector cosine similarity', async () => {
     const res = await request(container.app)
       .post('/api/faqs/search')
+      .set(authHeader())
       .send({ query: '¿Cuál es el horario de atención?', topK: 3 })
       .expect(200);
 
@@ -65,6 +81,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('enforces mandatory first-time greeting and avoids numbered menus', async () => {
     const res = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({ userId: testUser, message: 'Hola', channel: 'web' })
       .expect(200);
 
@@ -75,6 +92,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('autonomously queries Vector DB for FAQ questions', async () => {
     const res = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: testUser,
         message: '¿Qué métodos de pago aceptan?',
@@ -92,6 +110,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     // 1. Solicitud multi-producto -> verifica disponibilidad y muestra resumen
     const quoteRes = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: testUser,
         message: 'Quiero pedir 2 bolsas de cemento, 2 fierros corrugados y 1 brocha',
@@ -110,6 +129,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     // 2. Cliente entrega datos y confirma -> registra pedido y descuenta stock
     const confirmRes = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: testUser,
         message:
@@ -123,7 +143,10 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     expect(confirmRes.body.data.reply).toMatch(/PED-\d{8}-[A-F0-9]{4}/);
 
     // 3. Verificar que el stock en MySQL disminuyó realmente
-    const productsRes = await request(container.app).get('/api/products').expect(200);
+    const productsRes = await request(container.app)
+      .get('/api/products')
+      .set(authHeader())
+      .expect(200);
     const cemento = productsRes.body.data.find((p: { sku: string }) => p.sku === 'FER-CEM-001');
     const fierro = productsRes.body.data.find((p: { sku: string }) => p.sku === 'FER-FIE-002');
     const brocha = productsRes.body.data.find((p: { sku: string }) => p.sku === 'FER-BRO-005');
@@ -136,6 +159,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('reports out-of-stock when asked for unlisted products and exact fallback for out-of-scope queries', async () => {
     const unlisted = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: testUser,
         message: '¿Tienen martillos disponibles?',
@@ -146,6 +170,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     const outOfScope = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: testUser,
         message: '¿Ofrecen crédito hipotecario a 15 años para edificios?',
@@ -206,6 +231,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     const uniqueMid = `mid_test_${crypto.randomBytes(5).toString('hex')}`;
     const sim1 = await request(container.app)
       .post('/api/messenger/simulate')
+      .set(authHeader())
       .send({
         senderPsid: messengerPsid,
         text: 'Hola, ¿atienden los domingos?',
@@ -219,6 +245,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     const simDuplicate = await request(container.app)
       .post('/api/messenger/simulate')
+      .set(authHeader())
       .send({
         senderPsid: messengerPsid,
         text: 'Hola, ¿atienden los domingos?',
@@ -231,6 +258,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('returns structured 400 validation errors and 404 for unknown API routes', async () => {
     const badReq = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({ userId: '', message: '' })
       .expect(400);
     expect(badReq.body.error.code).toBe('VALIDATION_ERROR');
@@ -243,11 +271,13 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     const compoundUser = `vitest-compound-${crypto.randomBytes(4).toString('hex')}`;
     await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({ userId: compoundUser, message: 'Hola', channel: 'web' })
       .expect(200);
 
     const compoundRes = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: compoundUser,
         message: '¿Cuál es el horario de atención y qué métodos de pago aceptan?',
@@ -262,6 +292,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     // Quantity 12 focos LED (only 4 in stock -> must report insufficient stock, NOT coerce 12 to 1!)
     const qty12 = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: compoundUser,
         message: 'Quiero 12 focos LED',
@@ -273,15 +304,22 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   });
 
   it('supports runtime Settings GET and Product PATCH endpoints cleanly', async () => {
-    const settingsRes = await request(container.app).get('/api/settings').expect(200);
+    const settingsRes = await request(container.app)
+      .get('/api/settings')
+      .set(authHeader())
+      .expect(200);
     expect(settingsRes.body.data.webhookUrl).toContain('/webhook/messenger');
     expect(settingsRes.body.data.metaGraphApiVersion).toBe('v22.0');
 
-    const prodList = await request(container.app).get('/api/products').expect(200);
+    const prodList = await request(container.app)
+      .get('/api/products')
+      .set(authHeader())
+      .expect(200);
     const firstId = prodList.body.data[0].id;
 
     const patchRes = await request(container.app)
       .patch(`/api/products/${firstId}`)
+      .set(authHeader())
       .send({ stock: 9, price: 29.0 })
       .expect(200);
 
@@ -293,16 +331,19 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     const naturalUser = `vitest-natural-${crypto.randomBytes(4).toString('hex')}`;
     await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({ userId: naturalUser, message: 'hol', channel: 'web' })
       .expect(200);
 
     await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({ userId: naturalUser, message: 'Quiero 1 bolsa de cemento y 1 brocha', channel: 'web' })
       .expect(200);
 
     const confirmRes = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: naturalUser,
         message: 'alexis, 987654321, Los Olivos Mz B Lt 4',
@@ -318,6 +359,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     const directProduct = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: naturalUser,
         message: 'Foco LED 12W rosca E27 (luz fría)',
@@ -329,6 +371,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     const unlistedGeneric = await request(container.app)
       .post('/api/chat/message')
+      .set(authHeader())
       .send({
         userId: naturalUser,
         message: 'tienes polo azul',
@@ -341,6 +384,7 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   it('creates a new knowledge FAQ dynamically, auto-reindexes LanceDB, retrieves it via RAG, and deletes cleanly', async () => {
     const createRes = await request(container.app)
       .post('/api/faqs')
+      .set(authHeader())
       .send({
         category: 'servicios',
         question: '¿Emiten factura electrónica para empresas?',
@@ -353,96 +397,84 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     const searchRes = await request(container.app)
       .post('/api/faqs/search')
+      .set(authHeader())
       .send({ query: 'factura electrónica SUNAT', topK: 3 })
       .expect(200);
     expect(searchRes.body.data.matches.some((m: { answer: string }) => m.answer.includes('SUNAT'))).toBe(true);
 
-    await request(container.app).delete(`/api/faqs/${createdId}`).expect(200);
+    await request(container.app).delete(`/api/faqs/${createdId}`).set(authHeader()).expect(200);
   });
 
   it('blocks SSRF URLs, API key exfiltration via custom baseUrl, core FAQ deletion, and unauthorized admin access', async () => {
     // 1. SSRF: internal/loopback URLs must be rejected with 400
     await request(container.app)
       .post('/api/settings/test-openai')
+      .set(authHeader())
       .send({ apiKey: 'sk-test1234567890123456', baseUrl: 'http://127.0.0.1:3306/v1' })
       .expect(400);
 
     await request(container.app)
       .post('/api/settings/test-openai')
+      .set(authHeader())
       .send({ apiKey: 'sk-test1234567890123456', baseUrl: 'https://169.254.169.254/latest/meta-data' })
       .expect(400);
 
     // 2. Anti-exfiltration: custom baseUrl without explicit apiKey must be rejected with 400
     const exfilRes = await request(container.app)
       .post('/api/settings/test-openai')
+      .set(authHeader())
       .send({ baseUrl: 'https://api.openai.com/v1' })
       .expect(400);
     expect(exfilRes.body.error.code).toBe('API_KEY_REQUIRED_FOR_CUSTOM_BASE_URL');
 
     // 3. Core FAQs (FAQ-01..FAQ-11) cannot be deleted via API (403)
-    const faqsRes = await request(container.app).get('/api/faqs').expect(200);
+    const faqsRes = await request(container.app).get('/api/faqs').set(authHeader()).expect(200);
     const coreFaq = faqsRes.body.data.faqs.find((f: { faqCode: string }) => f.faqCode === 'FAQ-01');
     expect(coreFaq).toBeDefined();
-    await request(container.app).delete(`/api/faqs/${coreFaq.id}`).expect(403);
+    await request(container.app).delete(`/api/faqs/${coreFaq.id}`).set(authHeader()).expect(403);
 
     // 4. Settings never exposes raw verify token
-    const settingsRes = await request(container.app).get('/api/settings').expect(200);
+    const settingsRes = await request(container.app).get('/api/settings').set(authHeader()).expect(200);
     expect(settingsRes.body.data.metaVerifyToken).toBe('');
     expect(settingsRes.body.data.hasMetaVerifyToken).toBe(true);
 
-    // 5. Admin first-time registration, signed HS256 JWT Bearer auth (401 -> 200), duplicate block (403), logout & login
+    // 5. Protected endpoints reject missing/tampered Bearer token, duplicate register -> 403, webhook toggle -> 200, logout revokes token
+    await request(container.app).get('/api/settings').expect(401);
+    await request(container.app)
+      .get('/api/settings')
+      .set('Authorization', `Bearer ${adminToken}tampered`)
+      .expect(401);
+    await request(container.app).get('/api/orders').expect(401);
+
+    // Duplicate registration must always be rejected (single admin account)
+    await request(container.app)
+      .post('/api/auth/register')
+      .send({ username: 'vitest_attacker', password: 'Password123!' })
+      .expect(403);
+
+    const toggleRes = await request(container.app)
+      .put('/api/settings')
+      .set(authHeader())
+      .send({ metaWebhookEnabled: true })
+      .expect(200);
+    expect(toggleRes.body.data.settings.metaWebhookEnabled).toBe(true);
+
+    // Logout revokes jti in admin_sessions
+    await request(container.app).post('/api/auth/logout').set(authHeader()).expect(200);
+    await request(container.app).get('/api/settings').set(authHeader()).expect(401);
+
+    // If no other real admin exists, also verify first-time registration returns registered:true & authenticated:false
     const pool = MySQLPoolSingleton.getPool();
-    const [existingAdmins] = await pool.execute('SELECT COUNT(*) AS total FROM admin_users');
-    const hadAdminsBefore = Number((existingAdmins as Array<{ total: number }>)[0]?.total ?? 0) > 0;
-    if (!hadAdminsBefore) {
+    await pool.execute("DELETE FROM admin_users WHERE username = 'vitest_runner'");
+    const [remaining] = await pool.execute('SELECT COUNT(*) AS total FROM admin_users');
+    if (Number((remaining as Array<{ total: number }>)[0]?.total ?? 0) === 0) {
       try {
         const regRes = await request(container.app)
           .post('/api/auth/register')
           .send({ username: 'vitest_admin', password: 'Password123!' })
           .expect(201);
-        expect(regRes.body.data.authenticated).toBe(true);
-        const token = regRes.body.data.accessToken as string;
-        expect(token.split('.')).toHaveLength(3); // Signed HS256 JWT
-
-        // Second registration must be rejected (single admin account)
-        await request(container.app)
-          .post('/api/auth/register')
-          .send({ username: 'vitest_attacker', password: 'Password123!' })
-          .expect(403);
-
-        // Protected endpoints reject without Authorization Bearer token or with tampered token
-        await request(container.app).get('/api/settings').expect(401);
-        await request(container.app)
-          .get('/api/settings')
-          .set('Authorization', `Bearer ${token}tampered`)
-          .expect(401);
-        await request(container.app).get('/api/orders').expect(401);
-
-        // Protected endpoints succeed with valid signed JWT Bearer token
-        await request(container.app)
-          .get('/api/settings')
-          .set('Authorization', `Bearer ${token}`)
-          .expect(200);
-
-        // Logout revokes jti in admin_sessions; login issues a fresh valid JWT
-        await request(container.app)
-          .post('/api/auth/logout')
-          .set('Authorization', `Bearer ${token}`)
-          .expect(200);
-        await request(container.app)
-          .get('/api/settings')
-          .set('Authorization', `Bearer ${token}`)
-          .expect(401);
-
-        const loginRes = await request(container.app)
-          .post('/api/auth/login')
-          .send({ username: 'vitest_admin', password: 'Password123!' })
-          .expect(200);
-        const nextToken = loginRes.body.data.accessToken as string;
-        await request(container.app)
-          .get('/api/settings')
-          .set('Authorization', `Bearer ${nextToken}`)
-          .expect(200);
+        expect(regRes.body.data.registered).toBe(true);
+        expect(regRes.body.data.authenticated).toBe(false);
       } finally {
         await pool.execute("DELETE FROM admin_users WHERE username = 'vitest_admin'");
       }

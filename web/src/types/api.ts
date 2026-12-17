@@ -3,6 +3,7 @@ export type NavSection = 'chat' | 'products' | 'orders' | 'vector' | 'settings';
 export interface AdminAuthStatus {
   hasAdmin: boolean;
   authenticated: boolean;
+  registered?: boolean;
   username: string | null;
   accessToken?: string;
   tokenType?: 'Bearer';

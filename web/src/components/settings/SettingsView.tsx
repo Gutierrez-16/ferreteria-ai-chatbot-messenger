@@ -76,12 +76,13 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
 
   // Meta Messenger
   const [metaVerifyToken, setMetaVerifyToken] = useState('');
+  const [showVerifyToken, setShowVerifyToken] = useState(false);
   const [metaAppSecret, setMetaAppSecret] = useState('');
   const [showMetaSecret, setShowMetaSecret] = useState(false);
   const [metaPageToken, setMetaPageToken] = useState('');
   const [showPageToken, setShowPageToken] = useState(false);
-  const [metaEnforceSig, setMetaEnforceSig] = useState(true);
   const [metaWebhookEnabled, setMetaWebhookEnabled] = useState(false);
+  const [togglingWebhook, setTogglingWebhook] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
   const [handshakeResult, setHandshakeResult] = useState<{ status: number; body: string } | null>(
     null
@@ -104,7 +105,6 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       setAiChatModel(data.aiChatModel || '');
       if (data.aiBaseUrl) setShowCustomEndpoint(true);
       setMetaVerifyToken(data.metaVerifyToken || '');
-      setMetaEnforceSig(data.metaEnforceSignature);
       setMetaWebhookEnabled(Boolean(data.metaWebhookEnabled));
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : 'No se pudo cargar la configuración');
@@ -189,6 +189,29 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
     }
   };
 
+  const handleToggleWebhook = async (checked: boolean) => {
+    setTogglingWebhook(true);
+    setMetaWebhookEnabled(checked);
+    try {
+      const res = await apiClient.updateSettings({ metaWebhookEnabled: checked });
+      setSettings(res.settings);
+      setMetaWebhookEnabled(Boolean(res.settings.metaWebhookEnabled));
+      await onConfigUpdated();
+      toast.success(
+        checked
+          ? 'Webhook de Meta habilitado · URL activa'
+          : 'Webhook de Meta deshabilitado'
+      );
+    } catch (err) {
+      setMetaWebhookEnabled(!checked);
+      toast.danger(
+        err instanceof Error ? err.message : 'No se pudo actualizar el estado del webhook'
+      );
+    } finally {
+      setTogglingWebhook(false);
+    }
+  };
+
   const handleSaveMeta = async () => {
     setSavingMeta(true);
     try {
@@ -196,7 +219,6 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
         metaVerifyToken: metaVerifyToken.trim() || undefined,
         ...(metaAppSecret.trim() ? { metaAppSecret: metaAppSecret.trim() } : {}),
         ...(metaPageToken.trim() ? { metaPageAccessToken: metaPageToken.trim() } : {}),
-        metaEnforceSignature: metaEnforceSig,
         metaWebhookEnabled: true,
       });
       setSettings(res.settings);
@@ -204,7 +226,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       setMetaAppSecret('');
       setMetaPageToken('');
       await onConfigUpdated();
-      toast.success('Meta Messenger guardado en .env');
+      toast.success('Meta Messenger guardado y Webhook habilitado');
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : 'Error guardando Meta Messenger');
     } finally {
@@ -240,7 +262,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
       });
       setSimResult(res);
       await onConfigUpdated();
-      toast.success('Webhook POST HMAC-SHA256 validado');
+      toast.success('Webhook POST simulado correctamente');
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : 'Error simulando webhook');
     } finally {
@@ -291,7 +313,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
             <Card.Header className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border p-4">
               <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-accent" />
-                <Card.Title className="text-sm font-semibold">API Key de IA (.env)</Card.Title>
+                <Card.Title className="text-sm font-semibold">API Key de IA</Card.Title>
               </div>
               <Chip
                 size="sm"
@@ -460,33 +482,76 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
             </Card.Header>
 
             <Card.Content className="space-y-4 p-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label>Webhook Callback URL</Label>
-                  <a
-                    href="https://developers.facebook.com/docs/messenger-platform/webhooks"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-                  >
-                    Docs Webhooks Meta
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+              {/* Interruptor principal que habilita / deshabilita el Webhook de Meta */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary px-4 py-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold">
+                      Habilitar Webhook de Meta Messenger
+                    </span>
+                    <Chip size="sm" variant="soft" color={metaWebhookEnabled ? 'success' : 'default'}>
+                      <Chip.Label>{metaWebhookEnabled ? 'Activo' : 'Inactivo'}</Chip.Label>
+                    </Chip>
+                  </div>
+                  <span className="block text-[11px] text-muted">
+                    {metaWebhookEnabled
+                      ? 'Webhook activo y listo para recibir mensajes de Meta Messenger.'
+                      : 'Activa este interruptor para habilitar la URL de callback /webhook/messenger.'}
+                  </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-xs">
-                    {settings?.webhookUrl}
-                  </code>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onPress={() => void copyToClipboard(settings?.webhookUrl ?? '', 'Webhook URL')}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copiar
-                  </Button>
-                </div>
+                <Switch
+                  aria-label="Habilitar Webhook de Meta Messenger"
+                  isDisabled={togglingWebhook}
+                  isSelected={metaWebhookEnabled}
+                  onChange={(checked) => void handleToggleWebhook(checked)}
+                >
+                  <Switch.Content>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
               </div>
+
+              {metaWebhookEnabled ? (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label>Webhook Callback URL (activa)</Label>
+                    <a
+                      href="https://developers.facebook.com/docs/messenger-platform/webhooks"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                    >
+                      Docs Webhooks Meta
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-xs">
+                      {settings?.webhookUrl}
+                    </code>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => void copyToClipboard(settings?.webhookUrl ?? '', 'Webhook URL')}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copiar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Alert status="default">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Title className="text-xs font-semibold">Webhook inactivo</Alert.Title>
+                    <Alert.Description className="text-xs">
+                      Activa el interruptor superior o guarda tus credenciales para habilitar la URL pública del webhook de Meta Messenger.
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="space-y-1.5">
@@ -494,7 +559,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                   <div className="flex gap-1.5">
                     <Input
                       id="meta-verify-token"
-                      type="password"
+                      type={showVerifyToken ? 'text' : 'password'}
                       placeholder={
                         settings?.hasMetaVerifyToken
                           ? `Guardado: ${settings.metaVerifyTokenPreview || '••••••••'}`
@@ -508,10 +573,10 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                       isIconOnly
                       size="sm"
                       variant="secondary"
-                      aria-label="Copiar Verify Token"
-                      onPress={() => void copyToClipboard(metaVerifyToken, 'Verify Token')}
+                      aria-label="Ver Verify Token"
+                      onPress={() => setShowVerifyToken((v) => !v)}
                     >
-                      <Copy className="h-3.5 w-3.5" />
+                      {showVerifyToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </Button>
                     <Button size="sm" variant="secondary" onPress={generateVerifyToken}>
                       Nuevo
@@ -574,54 +639,6 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary px-3.5 py-2.5">
-                <div className="space-y-0.5">
-                  <span className="block text-xs font-medium">
-                    Habilitar Webhook de Meta Messenger (<code>/webhook/messenger</code>)
-                  </span>
-                  <span className="block text-[11px] text-muted">
-                    {metaWebhookEnabled
-                      ? 'Activo: Meta puede verificar y enviar mensajes al bot.'
-                      : 'Deshabilitado hasta que guardes tu configuración o actives este interruptor.'}
-                  </span>
-                </div>
-                <Switch
-                  aria-label="Habilitar Webhook de Meta Messenger"
-                  isSelected={metaWebhookEnabled}
-                  onChange={async (checked) => {
-                    setMetaWebhookEnabled(checked);
-                    try {
-                      const res = await apiClient.updateSettings({ metaWebhookEnabled: checked });
-                      setSettings(res.settings);
-                      toast.success(checked ? 'Webhook de Meta habilitado' : 'Webhook de Meta deshabilitado');
-                    } catch {
-                      setMetaWebhookEnabled(!checked);
-                      toast.danger('No se pudo actualizar el estado del webhook');
-                    }
-                  }}
-                >
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                </Switch>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary px-3.5 py-2.5">
-                <span className="text-xs font-medium">
-                  Validar firma criptográfica <code>X-Hub-Signature-256</code>
-                </span>
-                <Switch
-                  aria-label="Validar firma HMAC-SHA256"
-                  isDisabled={settings?.environment === 'production'}
-                  isSelected={metaEnforceSig}
-                  onChange={setMetaEnforceSig}
-                >
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                </Switch>
-              </div>
-
               {handshakeResult && (
                 <Alert status={handshakeResult.status === 200 ? 'success' : 'danger'}>
                   <Alert.Indicator />
@@ -637,11 +654,21 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
 
             <Card.Footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-4">
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onPress={() => void handleTestHandshake()}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={!metaWebhookEnabled}
+                  onPress={() => void handleTestHandshake()}
+                >
                   <CheckCircle2 className="h-4 w-4" />
                   Probar GET
                 </Button>
-                <Button size="sm" variant="secondary" onPress={() => setSimModalOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={!metaWebhookEnabled}
+                  onPress={() => setSimModalOpen(true)}
+                >
                   <Send className="h-4 w-4" />
                   Simular POST
                 </Button>

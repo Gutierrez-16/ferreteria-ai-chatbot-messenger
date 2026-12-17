@@ -30,16 +30,16 @@ export class AuthController {
   register = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as z.infer<typeof AuthCredentialsSchema>;
     const issued = await this.authService.registerFirstAdmin(body.username, body.password);
+    // Revoca sesión temporal para exigir paso explícito por Login tras el registro inicial
+    await this.authService.logout(issued.accessToken);
 
     res.status(201).json({
       status: 'ok',
       data: {
         hasAdmin: true,
-        authenticated: true,
+        registered: true,
+        authenticated: false,
         username: issued.user.username,
-        accessToken: issued.accessToken,
-        tokenType: 'Bearer',
-        expiresAt: issued.expiresAt.toISOString(),
       },
     });
   };

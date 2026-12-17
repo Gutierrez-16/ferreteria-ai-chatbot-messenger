@@ -38,7 +38,7 @@ npm start
 > **Precarga automática al primer inicio:** al arrancar por primera vez, el sistema crea automáticamente las 10 tablas en MySQL (incluyendo autenticación JWT), inserta los **10 productos oficiales** del catálogo, carga las **11 preguntas frecuentes (FAQs)** e indexa la base de datos vectorial **LanceDB**.
 
 Abre **`http://localhost:1003`** en tu navegador:
-1. **Pantalla de Registro / Login (`/registro` y `/login`, layout independiente):** al primer ingreso creas tu única cuenta administradora; al autenticarte se emite un **Access Token JWT firmado (`HS256`)** guardado en `localStorage` (`Authorization: Bearer`) y revocable en MySQL.
+1. **Registro inicial (`/registro`) e Inicio de sesión (`/login`, layout independiente):** al primer ingreso creas tu cuenta administradora y el sistema te redirige automáticamente a `/login` para autenticarte con tu usuario y contraseña.
 2. **Panel Principal (tras iniciar sesión):**
    - `/chat` — Chat en vivo con sesiones `WEB` y `MESSENGER` y trazas de herramientas autónomas
    - `/productos` — Catálogo de 10 productos en soles (`S/`) con stock en tiempo real
@@ -67,11 +67,12 @@ npm run dev:web
    ```text
    https://<tu-subdominio>.ngrok-free.dev/webhook/messenger
    ```
-2. En [Meta for Developers](https://developers.facebook.com/apps/), crea una app de tipo **Empresa (Business)**, agrega **Messenger** y configura:
-   - **Webhooks:** pega la URL HTTPS + `/webhook/messenger` y el mismo `META_VERIFY_TOKEN` de `.env`, luego pulsa **Verificar y guardar**.
+2. Inicia sesión en `/login`, abre `/configuracion` → **Meta Messenger**, activa el interruptor **Habilitar Webhook de Meta Messenger** (esto habilita y muestra tu URL de callback `/webhook/messenger`), pega tu **Verify Token**, **App Secret** y **Page Access Token**, y pulsa **Guardar**.
+3. En [Meta for Developers](https://developers.facebook.com/apps/), crea una app de tipo **Empresa (Business)**, agrega **Messenger** y configura:
+   - **Webhooks:** pega la URL HTTPS + `/webhook/messenger` y el mismo `META_VERIFY_TOKEN`, luego pulsa **Verificar y guardar**.
    - **Tokens de acceso:** conecta tu Página de Facebook, genera el **`Page Access Token`** y suscribe el campo **`messages`** (y `messaging_postbacks`).
    - **Clave secreta (`App Secret`):** cópiala desde **Configuración de la app → Básica**.
-3. Abre `/configuracion` en el panel web, pega tu **API Key de IA** (OpenAI `sk-...`, Google Gemini `AIza...` / `AQ....`, Groq `gsk_...` u OpenRouter `sk-or-...`) y tus tokens de **Meta Messenger**, y pulsa **Guardar**.
+4. En `/configuracion` → **API de IA**, pega tu **API Key de IA** (OpenAI `sk-...`, Google Gemini `AIza...` / `AQ....`, Groq `gsk_...` u OpenRouter `sk-or-...`) y pulsa **Guardar**.
 
 ---
 
@@ -85,7 +86,7 @@ flowchart TB
     M["Meta Messenger (Webhook HTTPS + HMAC)"] --> API
     API --> APP["Application Core (ProcessIncomingMessage + SystemPrompt + 5 Tools Autónomas)"]
     APP --> DOM["Domain Core (0 Dependencias Externas)"]
-    APP --> SQL["MySQL 8 (7 tablas · TX ACID FOR UPDATE)"]
+    APP --> SQL["MySQL 8 (10 tablas · TX ACID FOR UPDATE)"]
     APP --> VEC["LanceDB Vector DB (RAG 11+ FAQs)"]
     APP --> AI["IA Multi-Proveedor (OpenAI / Gemini + Respaldo Local)"]
     APP --> META["Meta Send API v22.0"]

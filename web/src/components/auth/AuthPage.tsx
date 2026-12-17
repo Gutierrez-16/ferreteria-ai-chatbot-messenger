@@ -1,6 +1,6 @@
-import { Button, Card, Chip, Input, Label, toast } from '@heroui/react';
-import { Bot, Eye, EyeOff, Lock, LogIn, Moon, ShieldCheck, Sun, User, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { Button, Card, Input, Label, toast } from '@heroui/react';
+import { Bot, Eye, EyeOff, Lock, LogIn, Moon, Sun, User, UserPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { apiClient } from '@/services/api.client';
 import type { AdminAuthStatus } from '@/types/api';
 
@@ -8,22 +8,30 @@ interface AuthPageProps {
   authStatus: AdminAuthStatus;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  onAuthenticated: (isFirstRegister: boolean) => Promise<void>;
+  onRegistered: (username: string) => void;
+  onAuthenticated: () => Promise<void>;
 }
 
 export function AuthPage({
   authStatus,
   theme,
   onToggleTheme,
+  onRegistered,
   onAuthenticated,
 }: AuthPageProps) {
   const isRegister = !authStatus.hasAdmin;
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(authStatus.username ?? '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (authStatus.username) {
+      setUsername(authStatus.username);
+    }
+  }, [authStatus.username]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,18 +53,20 @@ export function AuthPage({
     try {
       if (isRegister) {
         const res = await apiClient.registerAdmin({ username: cleanUser, password });
-        if (res.accessToken) apiClient.setAccessToken(res.accessToken);
-        toast.success('Cuenta creada. Ya puedes configurar el bot y habilitar el webhook.');
-      } else {
-        const res = await apiClient.loginAdmin({ username: cleanUser, password });
-        if (res.accessToken) apiClient.setAccessToken(res.accessToken);
-        toast.success(`Bienvenido, ${res.username ?? cleanUser}.`);
+        setPassword('');
+        setConfirmPassword('');
+        toast.success('Cuenta creada correctamente. Inicia sesión para continuar.');
+        onRegistered(res.username ?? cleanUser);
+        return;
       }
+
+      const res = await apiClient.loginAdmin({ username: cleanUser, password });
+      if (res.accessToken) apiClient.setAccessToken(res.accessToken);
       setPassword('');
-      setConfirmPassword('');
-      await onAuthenticated(isRegister);
+      toast.success(`Bienvenido, ${res.username ?? cleanUser}.`);
+      await onAuthenticated();
     } catch (err) {
-      toast.danger(err instanceof Error ? err.message : 'No se pudo autenticar.');
+      toast.danger(err instanceof Error ? err.message : 'Usuario o contraseña incorrectos.');
     } finally {
       setSubmitting(false);
     }
@@ -76,7 +86,7 @@ export function AuthPage({
         </Button>
       </div>
 
-      <div className="w-full max-w-md space-y-5">
+      <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground shadow-sm">
             <Bot className="h-6 w-6" />
@@ -84,27 +94,21 @@ export function AuthPage({
           <h1 className="text-xl font-bold tracking-tight">Ferretería AI</h1>
           <p className="mt-1 text-sm text-muted">
             {isRegister
-              ? 'Configura tu cuenta administradora inicial para comenzar'
-              : 'Inicia sesión para administrar tu ChatBot y Meta Messenger'}
+              ? 'Crea tu cuenta de administrador'
+              : 'Ingresa a tu panel de administración'}
           </p>
         </div>
 
         <Card className="border border-border shadow-sm">
-          <Card.Header className="flex-row items-center justify-between border-b border-border px-5 py-4">
-            <div className="flex items-center gap-2.5">
-              {isRegister ? (
-                <UserPlus className="h-4 w-4 text-accent" />
-              ) : (
-                <LogIn className="h-4 w-4 text-accent" />
-              )}
-              <Card.Title className="text-sm font-semibold">
-                {isRegister ? 'Crear cuenta administradora' : 'Iniciar sesión'}
-              </Card.Title>
-            </div>
-            <Chip size="sm" variant="soft" color="accent">
-              <ShieldCheck className="h-3 w-3" />
-              <Chip.Label>JWT HS256</Chip.Label>
-            </Chip>
+          <Card.Header className="flex-row items-center gap-2.5 border-b border-border px-5 py-4">
+            {isRegister ? (
+              <UserPlus className="h-4 w-4 text-accent" />
+            ) : (
+              <LogIn className="h-4 w-4 text-accent" />
+            )}
+            <Card.Title className="text-sm font-semibold">
+              {isRegister ? 'Registro inicial' : 'Iniciar sesión'}
+            </Card.Title>
           </Card.Header>
 
           <Card.Content className="p-5">
@@ -117,7 +121,7 @@ export function AuthPage({
                 <Input
                   id="auth-username"
                   autoComplete="username"
-                  placeholder="Ej. admin"
+                  placeholder="Ingresa tu usuario"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full"
@@ -188,18 +192,14 @@ export function AuthPage({
               >
                 {isRegister ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
                 {submitting
-                  ? 'Validando...'
+                  ? 'Procesando...'
                   : isRegister
-                    ? 'Registrar y acceder al panel'
-                    : 'Entrar al sistema'}
+                    ? 'Crear cuenta'
+                    : 'Iniciar sesión'}
               </Button>
             </form>
           </Card.Content>
         </Card>
-
-        <p className="text-center text-xs text-muted">
-          Acceso protegido · El webhook de Meta Messenger se habilita desde Configuración tras iniciar sesión.
-        </p>
       </div>
     </div>
   );
