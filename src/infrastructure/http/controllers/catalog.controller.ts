@@ -16,10 +16,11 @@ export const CreateDirectOrderSchema = z.object({
     .array(
       z.object({
         productId: z.number().int().positive(),
-        quantity: z.number().int().positive().max(1000),
+        quantity: z.number().int().positive().max(50),
       })
     )
-    .min(1, { error: 'Debe incluir al menos un producto' }),
+    .min(1, { error: 'Debe incluir al menos un producto' })
+    .max(20, { error: 'Máximo 20 productos distintos por pedido' }),
 });
 
 export const UpdateProductSchema = z.object({
@@ -38,7 +39,7 @@ export class CatalogController {
   ) {}
 
   listProducts = async (req: Request, res: Response): Promise<void> => {
-    const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     const products = query
       ? await this.productRepo.searchByQuery(query)
       : await this.productRepo.findAllActive();

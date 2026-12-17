@@ -5,7 +5,11 @@ import type { IFaqRepository } from '../../../application/ports/outbound/faq-rep
 import type { IVectorStore } from '../../../application/ports/outbound/vector-store.port.js';
 import type { IndexKnowledgeBaseUseCase } from '../../../application/use-cases/index-knowledge-base.use-case.js';
 import type { SearchKnowledgeBaseUseCase } from '../../../application/use-cases/search-knowledge-base.use-case.js';
-import { NotFoundError, ValidationError } from '../../../domain/errors/domain-error.js';
+import { FAQ_SEED } from '../../../domain/constants/faq-seed.js';
+import { ForbiddenError, NotFoundError, ValidationError } from '../../../domain/errors/domain-error.js';
+import { ConfigSingleton } from '../../config/env.config.js';
+
+const CORE_FAQ_CODES = new Set<string>(FAQ_SEED.map((f) => f.faqCode));
 
 export const SemanticSearchSchema = z.object({
   query: z.string().trim().min(2, { error: 'La consulta debe tener al menos 2 caracteres' }).max(500),
@@ -29,17 +33,20 @@ export class KnowledgeController {
   ) {}
 
   listFaqsAndStats = async (_req: Request, res: Response): Promise<void> => {
+    const isProd = ConfigSingleton.getInstance().NODE_ENV === 'production';
     const [faqs, vectorStats] = await Promise.all([
       this.faqRepo.findAll(),
       this.vectorStore.getStats(),
     ]);
 
+    const { dataDir, ...safeVectorStats } = vectorStats;
     res.status(200).json({
       status: 'ok',
       data: {
         faqs,
         vectorStats: {
-          ...vectorStats,
+          ...safeVectorStats,
+          ...(isProd ? {} : { dataDir }),
           embeddingProvider: this.embeddingProvider.providerName,
           embeddingModel: this.embeddingProvider.modelName,
         },
@@ -65,6 +72,15 @@ export class KnowledgeController {
     const faqId = Number(req.params.id);
     if (!Number.isInteger(faqId) || faqId <= 0) {
       throw new ValidationError('ID de FAQ inválido.');
+    }
+
+    const allFaqs = await this.faqRepo.findAll();
+    const target = allFaqs.find((f) => f.id === faqId);
+    if (!target) {
+      throw new NotFoundError(`Documento FAQ ${faqId} no encontrado.`);
+    }
+    if (CORE_FAQ_CODES.has(target.faqCode)) {
+      throw new ForbiddenError('Las 11 preguntas frecuentes base del catálogo no se pueden eliminar.');
     }
 
     const deleted = await this.faqRepo.deleteById(faqId);

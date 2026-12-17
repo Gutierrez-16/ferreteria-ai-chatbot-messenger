@@ -15,7 +15,9 @@ import type {
   RuntimeEmbeddingProviderProxy,
   RuntimeLLMProviderProxy,
 } from '../../ai/runtime-provider.proxies.js';
+import { ForbiddenError, ValidationError } from '../../../domain/errors/domain-error.js';
 import { ConfigSingleton, type AppConfig } from '../../config/env.config.js';
+import { assertSafeExternalHttpsUrl } from '../../security/url-safety.js';
 
 export const UpdateSettingsSchema = z.object({
   appName: z.string().trim().min(2).max(120).optional(),
@@ -52,8 +54,9 @@ export const TestOpenAISchema = z.object({
 });
 
 function maskSecret(secret: string): string {
-  if (!secret || secret.length < 8) return secret ? '••••••••' : '';
-  return `${secret.slice(0, 6)}••••${secret.slice(-4)}`;
+  if (!secret) return '';
+  if (secret.length < 8) return '••••••••';
+  return `••••${secret.slice(-4)}`;
 }
 
 export class SettingsController {
@@ -65,10 +68,10 @@ export class SettingsController {
   ) {}
 
   private resolveWebhookUrl(req: Request, port: number): string {
-    const forwardedProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim();
-    const forwardedHost = req.header('x-forwarded-host')?.split(',')[0]?.trim();
-    const protocol = forwardedProto || req.protocol || 'http';
-    const host = forwardedHost || req.get('host') || `localhost:${port}`;
+    // Express resuelve req.protocol y host de forma segura según TRUST_PROXY sin confiar en headers arbitrarios
+    const protocol = req.protocol === 'https' ? 'https' : 'http';
+    const rawHost = (req.get('host') || `localhost:${port}`).replace(/[^a-zA-Z0-9.:-]/g, '');
+    const host = rawHost || `localhost:${port}`;
     return `${protocol}://${host}/webhook/messenger`;
   }
 
@@ -87,6 +90,28 @@ export class SettingsController {
     const prevEmbeddingDimensions = this.embeddingProxy.dimensions;
     const prevEmbeddingProvider = this.embeddingProxy.providerName;
 
+    if (body.metaEnforceSignature === false && prevCfg.NODE_ENV === 'production') {
+      throw new ForbiddenError(
+        'No se permite desactivar la validación criptográfica X-Hub-Signature-256 en producción.'
+      );
+    }
+
+    let safeAiBaseUrl: string | undefined;
+    if (body.aiBaseUrl !== undefined) {
+      const trimmedBase = body.aiBaseUrl.trim();
+      if (trimmedBase.length > 0) {
+        safeAiBaseUrl = await assertSafeExternalHttpsUrl(trimmedBase);
+        const baseChanged = safeAiBaseUrl !== (prevCfg.AI_BASE_URL || '').trim().replace(/\/+$/, '');
+        if (baseChanged && !body.openAIApiKey && !body.clearOpenAIApiKey && prevCfg.OPENAI_API_KEY) {
+          throw new ValidationError(
+            'Por seguridad, al cambiar la URL base externa debes enviar la nueva API Key en la misma solicitud.'
+          );
+        }
+      } else {
+        safeAiBaseUrl = '';
+      }
+    }
+
     const envUpdates: Record<string, string> = {};
     if (body.appName !== undefined) envUpdates.APP_NAME = body.appName;
     if (body.aiProvider !== undefined) envUpdates.AI_PROVIDER = body.aiProvider;
@@ -97,7 +122,7 @@ export class SettingsController {
     } else if (body.openAIApiKey && body.openAIApiKey.length > 0) {
       envUpdates.OPENAI_API_KEY = body.openAIApiKey;
     }
-    if (body.aiBaseUrl !== undefined) envUpdates.AI_BASE_URL = body.aiBaseUrl;
+    if (safeAiBaseUrl !== undefined) envUpdates.AI_BASE_URL = safeAiBaseUrl;
     if (body.aiChatModel !== undefined) envUpdates.AI_CHAT_MODEL = body.aiChatModel;
     if (body.openAIChatModel !== undefined) envUpdates.OPENAI_CHAT_MODEL = body.openAIChatModel;
     if (body.openAIEmbeddingModel !== undefined) {
@@ -174,8 +199,28 @@ export class SettingsController {
   testOpenAIConnection = async (req: Request, res: Response): Promise<void> => {
     const body = (req.body ?? {}) as z.infer<typeof TestOpenAISchema>;
     const cfg = ConfigSingleton.getInstance();
+    const requestedBaseUrl = body.baseUrl !== undefined ? body.baseUrl.trim() : cfg.AI_BASE_URL;
+    const savedBaseUrl = (cfg.AI_BASE_URL || '').trim().replace(/\/+$/, '');
+    let baseUrl = '';
+
+    if (requestedBaseUrl) {
+      baseUrl = await assertSafeExternalHttpsUrl(requestedBaseUrl);
+    }
+
+    // Defensa anti-exfiltración: jamás enviar la API Key almacenada a un baseUrl suministrado por el cliente
+    if (baseUrl && baseUrl !== savedBaseUrl && !body.apiKey?.trim()) {
+      res.status(400).json({
+        status: 'error',
+        error: {
+          code: 'API_KEY_REQUIRED_FOR_CUSTOM_BASE_URL',
+          message:
+            'Por seguridad, debes enviar explícitamente la API Key cuando pruebas una URL base personalizada.',
+        },
+      });
+      return;
+    }
+
     const apiKey = body.apiKey?.trim() || cfg.OPENAI_API_KEY;
-    const baseUrl = body.baseUrl !== undefined ? body.baseUrl.trim() : cfg.AI_BASE_URL;
     const customModel = body.model !== undefined ? body.model.trim() : cfg.AI_CHAT_MODEL;
     const explicitProvider = body.aiProvider ?? cfg.AI_PROVIDER;
 
@@ -234,6 +279,7 @@ export class SettingsController {
 
       const client = new OpenAI({
         apiKey: profile.apiKey,
+        timeout: 15_000,
         ...(profile.baseURL ? { baseURL: profile.baseURL } : {}),
       });
       const completion = await client.chat.completions.create({
@@ -297,7 +343,8 @@ export class SettingsController {
       activeEmbeddingModel: this.embeddingProxy.modelName,
       activeEmbeddingDimensions: this.embeddingProxy.dimensions,
       metaGraphApiVersion: cfg.META_GRAPH_API_VERSION,
-      metaVerifyToken: cfg.NODE_ENV === 'production' ? '' : cfg.META_VERIFY_TOKEN,
+      metaVerifyToken: '',
+      metaVerifyTokenPreview: maskSecret(cfg.META_VERIFY_TOKEN),
       hasMetaVerifyToken: Boolean(cfg.META_VERIFY_TOKEN),
       hasMetaAppSecret: Boolean(cfg.META_APP_SECRET),
       metaAppSecretPreview: maskSecret(cfg.META_APP_SECRET),

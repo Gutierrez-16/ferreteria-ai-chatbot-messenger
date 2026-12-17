@@ -58,11 +58,12 @@ export class MySQLProductRepository implements IProductRepository {
   }
 
   async searchByQuery(query: string): Promise<Product[]> {
-    const likePattern = `%${query.trim()}%`;
+    const escaped = query.trim().slice(0, 100).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const likePattern = `%${escaped}%`;
     const [rows] = await this.pool.execute<ProductRow[]>(
       `SELECT id, sku, name, description, category, unit, price, stock, is_active, created_at, updated_at
        FROM products
-       WHERE is_active = 1 AND (name LIKE ? OR description LIKE ? OR category LIKE ?)
+       WHERE is_active = 1 AND (name LIKE ? ESCAPE '\\\\' OR description LIKE ? ESCAPE '\\\\' OR category LIKE ? ESCAPE '\\\\')
        ORDER BY id ASC`,
       [likePattern, likePattern, likePattern]
     );

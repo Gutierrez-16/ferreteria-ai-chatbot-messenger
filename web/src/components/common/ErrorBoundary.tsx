@@ -29,7 +29,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <Alert.Content>
               <Alert.Title>Ocurrió un error en esta vista</Alert.Title>
               <Alert.Description className="space-y-3">
-                <p>{this.state.error.message}</p>
+                <p>No se pudo renderizar esta sección. Intenta recargar nuevamente.</p>
                 <Button
                   size="sm"
                   variant="secondary"

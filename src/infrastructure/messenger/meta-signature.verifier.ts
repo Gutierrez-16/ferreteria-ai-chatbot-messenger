@@ -31,9 +31,9 @@ export class MetaSignatureVerifier {
 
   static verifyToken(receivedToken: string | undefined, expectedToken: string): boolean {
     if (!receivedToken || !expectedToken) return false;
-    const a = Buffer.from(receivedToken, 'utf8');
-    const b = Buffer.from(expectedToken, 'utf8');
-    if (a.length !== b.length) return false;
+    // Comparar hashes SHA-256 en tiempo constante evita filtrar incluso la longitud del token
+    const a = crypto.createHash('sha256').update(receivedToken, 'utf8').digest();
+    const b = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
     return crypto.timingSafeEqual(a, b);
   }
 }

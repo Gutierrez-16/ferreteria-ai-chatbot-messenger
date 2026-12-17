@@ -67,6 +67,7 @@ export class MetaMessengerAdapter implements IMessagingChannel {
     const endpointUrl = `https://graph.facebook.com/${cfg.graphApiVersion}/me/messages`;
     const response = await fetch(endpointUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${cfg.pageAccessToken}`,
         'Content-Type': 'application/json',

@@ -3,6 +3,7 @@ import type { IEmbeddingProvider } from '../../../application/ports/outbound/emb
 import type { ILLMProvider } from '../../../application/ports/outbound/llm-provider.port.js';
 import type { IVectorStore } from '../../../application/ports/outbound/vector-store.port.js';
 import { ConfigSingleton } from '../../config/env.config.js';
+import { evaluateAdminAccess } from '../middlewares/admin-auth.middleware.js';
 
 export class HealthController {
   private readonly startedAt = new Date();
@@ -14,9 +15,10 @@ export class HealthController {
     private readonly vectorStore: IVectorStore
   ) {}
 
-  getHealth = async (_req: Request, res: Response): Promise<void> => {
+  getHealth = async (req: Request, res: Response): Promise<void> => {
     const config = ConfigSingleton.getInstance();
     const isProd = config.NODE_ENV === 'production';
+    const canSeeDetails = !isProd || evaluateAdminAccess(req).allowed;
 
     const [mysqlConnected, vectorStats] = await Promise.all([
       this.pingDatabase(),
@@ -24,6 +26,19 @@ export class HealthController {
     ]);
 
     const healthy = mysqlConnected && vectorStats.ready;
+
+    if (!canSeeDetails) {
+      res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'degraded',
+        data: {
+          service: config.APP_NAME,
+          uptimeSeconds: Math.round(process.uptime()),
+          mysql: { connected: mysqlConnected },
+          vectorDatabase: { ready: vectorStats.ready },
+        },
+      });
+      return;
+    }
 
     res.status(healthy ? 200 : 503).json({
       status: healthy ? 'ok' : 'degraded',

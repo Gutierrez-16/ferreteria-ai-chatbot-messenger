@@ -1,6 +1,7 @@
 import { Toast } from '@heroui/react';
 import { useCallback, useEffect, useState } from 'react';
 import { ChatView } from '@/components/chat/ChatView';
+import { AdminGateCard } from '@/components/common/AdminGateCard';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
 import { OrdersView } from '@/components/orders/OrdersView';
@@ -9,6 +10,7 @@ import { SettingsView } from '@/components/settings/SettingsView';
 import { VectorDbView } from '@/components/vector/VectorDbView';
 import { apiClient } from '@/services/api.client';
 import type {
+  AdminAuthStatus,
   FaqItem,
   HealthData,
   NavSection,
@@ -55,6 +57,11 @@ export function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [vectorStats, setVectorStats] = useState<VectorStats | null>(null);
+  const [adminAuth, setAdminAuth] = useState<AdminAuthStatus>({
+    protected: false,
+    unlocked: true,
+    reason: 'local_dev',
+  });
 
   const navigateTo = useCallback((next: NavSection) => {
     setSectionState(next);
@@ -84,20 +91,28 @@ export function App() {
   }, [theme]);
 
   const refreshAll = useCallback(async () => {
-    const [h, p, o, f] = await Promise.allSettled([
+    let nextAuth: AdminAuthStatus = { protected: true, unlocked: false, reason: 'required' };
+    try {
+      nextAuth = await apiClient.getAdminAuthStatus();
+    } catch {
+      nextAuth = { protected: true, unlocked: false, reason: 'required' };
+    }
+    setAdminAuth(nextAuth);
+
+    const [h, p, f, o] = await Promise.allSettled([
       apiClient.getHealth(),
       apiClient.listProducts(),
-      apiClient.listOrders(),
       apiClient.getFaqsAndStats(),
+      nextAuth.unlocked ? apiClient.listOrders() : Promise.resolve<OrderRecord[]>([]),
     ]);
 
     if (h.status === 'fulfilled') setHealth(h.value);
     if (p.status === 'fulfilled') setProducts(p.value);
-    if (o.status === 'fulfilled') setOrders(o.value);
     if (f.status === 'fulfilled') {
       setFaqs(f.value.faqs);
       setVectorStats(f.value.vectorStats);
     }
+    if (o.status === 'fulfilled') setOrders(o.value);
   }, []);
 
   useEffect(() => {
@@ -123,22 +138,31 @@ export function App() {
           {section === 'chat' && (
             <ChatView
               health={health}
+              adminUnlocked={adminAuth.unlocked}
               onDataChanged={refreshAll}
               onOpenSettings={() => navigateTo('settings')}
             />
           )}
           {section === 'products' && <ProductsView products={products} onRefresh={refreshAll} />}
-          {section === 'orders' && (
-            <OrdersView
-              orders={orders}
-              onRefresh={refreshAll}
-              onGoToChat={() => navigateTo('chat')}
-            />
-          )}
+          {section === 'orders' &&
+            (adminAuth.unlocked ? (
+              <OrdersView
+                orders={orders}
+                onRefresh={refreshAll}
+                onGoToChat={() => navigateTo('chat')}
+              />
+            ) : (
+              <AdminGateCard authStatus={adminAuth} sectionLabel="Pedidos" onUnlocked={refreshAll} />
+            ))}
           {section === 'vector' && (
             <VectorDbView faqs={faqs} stats={vectorStats} onRefresh={refreshAll} />
           )}
-          {section === 'settings' && <SettingsView health={health} onConfigUpdated={refreshAll} />}
+          {section === 'settings' &&
+            (adminAuth.unlocked ? (
+              <SettingsView health={health} onConfigUpdated={refreshAll} />
+            ) : (
+              <AdminGateCard authStatus={adminAuth} sectionLabel="Configuración" onUnlocked={refreshAll} />
+            ))}
         </ErrorBoundary>
       </AppShell>
     </>

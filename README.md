@@ -1,9 +1,6 @@
 # ChatBot Inteligente para Atención al Cliente en Ferretería (Node.js + OpenAI + MySQL + Vector DB + Meta Messenger + HeroUI)
 
-Solución integral del **Examen Técnico — Desarrollador de AI**, construida bajo **Arquitectura Hexagonal (Ports & Adapters)**, principios **SOLID / DRY** y patrones de diseño (**Singleton, Factory, Strategy, Proxy, Repository, Tool Registry e Inyección de Dependencias**), con interfaz web moderna construida en **React 19 + HeroUI v3 + Tailwind CSS v4**.
-
-> **Entregable Documental Anexo:**
-> - Informe Técnico en PDF (arquitectura, APIs, flujo paso a paso y capturas): [`docs/Arquitectura_y_Flujo_Chatbot_Ferreteria.pdf`](docs/Arquitectura_y_Flujo_Chatbot_Ferreteria.pdf)
+Solucion integral del **Examen Técnico — Desarrollador de AI**, construida bajo **Arquitectura Hexagonal (Ports & Adapters)**, principios **SOLID / DRY** y patrones de diseño (**Singleton, Factory, Strategy, Proxy, Decorator, Repository, Tool Registry e Inyección de Dependencias**), con interfaz web moderna construida en **React 19 + HeroUI v3 + Tailwind CSS v4** y endurecimiento de seguridad para exposición pública.
 
 ---
 

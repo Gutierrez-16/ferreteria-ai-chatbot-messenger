@@ -1,5 +1,11 @@
 export type NavSection = 'chat' | 'products' | 'orders' | 'vector' | 'settings';
 
+export interface AdminAuthStatus {
+  protected: boolean;
+  unlocked: boolean;
+  reason: 'authenticated' | 'local_dev' | 'test_mode' | 'required' | 'unconfigured_remote';
+}
+
 export interface ApiEnvelope<T> {
   status: 'ok' | 'degraded' | 'error';
   data?: T;
@@ -12,23 +18,23 @@ export interface ApiEnvelope<T> {
 
 export interface HealthData {
   service: string;
-  environment: string;
-  port: number;
+  environment?: string;
+  port?: number;
   uptimeSeconds: number;
-  startedAt: string;
+  startedAt?: string;
   mysql: {
     connected: boolean;
     database?: string;
     host?: string;
   };
   vectorDatabase: {
-    driver: string;
-    documentCount: number;
-    dimensions: number;
+    driver?: string;
+    documentCount?: number;
+    dimensions?: number;
     ready: boolean;
     dataDir?: string;
   };
-  ai: {
+  ai?: {
     llmProvider: string;
     llmModel: string;
     usingLiveOpenAI: boolean;
@@ -36,7 +42,7 @@ export interface HealthData {
     embeddingModel: string;
     embeddingDimensions: number;
   };
-  metaMessenger: {
+  metaMessenger?: {
     graphApiVersion: string;
     webhookPath: string;
     signatureVerificationEnforced: boolean;
@@ -44,7 +50,7 @@ export interface HealthData {
     appSecretConfigured: boolean;
     pageAccessTokenConfigured: boolean;
   };
-  architecture: {
+  architecture?: {
     style: string;
     patterns: string[];
   };
@@ -102,7 +108,7 @@ export interface VectorStats {
   documentCount: number;
   dimensions: number;
   ready: boolean;
-  dataDir: string;
+  dataDir?: string;
   embeddingProvider: string;
   embeddingModel: string;
 }
@@ -197,6 +203,7 @@ export interface SettingsData {
   activeEmbeddingDimensions: number;
   metaGraphApiVersion: string;
   metaVerifyToken: string;
+  metaVerifyTokenPreview?: string;
   hasMetaVerifyToken: boolean;
   hasMetaAppSecret: boolean;
   metaAppSecretPreview: string;

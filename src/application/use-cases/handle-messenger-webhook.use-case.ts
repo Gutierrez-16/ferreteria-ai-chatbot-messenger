@@ -54,10 +54,14 @@ export class HandleMessengerWebhookUseCase {
       return results;
     }
 
-    for (const entry of payload.entry) {
+    const MAX_ENTRIES = 10;
+    const MAX_EVENTS_PER_ENTRY = 20;
+    const MAX_TEXT_LENGTH = 4000;
+
+    for (const entry of payload.entry.slice(0, MAX_ENTRIES)) {
       if (!Array.isArray(entry.messaging)) continue;
 
-      for (const event of entry.messaging) {
+      for (const event of entry.messaging.slice(0, MAX_EVENTS_PER_ENTRY)) {
         const senderId = event.sender?.id?.trim();
         if (!senderId) continue;
 
@@ -67,7 +71,8 @@ export class HandleMessengerWebhookUseCase {
           continue;
         }
 
-        const incomingText = event.message?.text?.trim() || event.postback?.title?.trim() || '';
+        const rawIncoming = event.message?.text?.trim() || event.postback?.title?.trim() || '';
+        const incomingText = rawIncoming.slice(0, MAX_TEXT_LENGTH);
         if (!incomingText) {
           this.logger.debug({ senderId }, 'Evento Messenger sin texto procesable omitido');
           continue;

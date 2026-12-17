@@ -16,6 +16,7 @@ const EnvSchema = z.object({
     .optional()
     .default('false')
     .transform((v) => v.toLowerCase() === 'true' || v === '1'),
+  ADMIN_ACCESS_KEY: z.string().trim().optional().default(''),
 
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
@@ -25,6 +26,11 @@ const EnvSchema = z.object({
     .default('ferreteria_chatbot'),
   DB_USER: z.string().min(1).default('ferreteria_user'),
   DB_PASSWORD: z.string().default('ferreteria123'),
+  DB_SSL: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((v) => v.toLowerCase() === 'true' || v === '1'),
   DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
 
   AI_PROVIDER: z
@@ -43,7 +49,10 @@ const EnvSchema = z.object({
   VECTOR_TOP_K: z.coerce.number().int().min(1).max(10).default(4),
   VECTOR_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.32),
 
-  META_GRAPH_API_VERSION: z.string().min(2).default('v22.0'),
+  META_GRAPH_API_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/, { error: 'META_GRAPH_API_VERSION debe tener formato v22.0' })
+    .default('v22.0'),
   META_VERIFY_TOKEN: z.string().min(1).default('ferreteria_verify_token_2026'),
   META_APP_SECRET: z.string().optional().default(''),
   META_PAGE_ACCESS_TOKEN: z.string().optional().default(''),
@@ -56,8 +65,24 @@ const EnvSchema = z.object({
   CONVERSATION_HISTORY_LIMIT: z.coerce.number().int().min(4).max(100).default(20),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(10).default(120),
-  CORS_ORIGIN: z.string().default('*'),
+  CORS_ORIGIN: z.string().default(''),
 });
+
+const ALLOWED_RUNTIME_ENV_KEYS = new Set<string>([
+  'APP_NAME',
+  'AI_PROVIDER',
+  'OPENAI_API_KEY',
+  'AI_BASE_URL',
+  'AI_CHAT_MODEL',
+  'OPENAI_CHAT_MODEL',
+  'OPENAI_EMBEDDING_MODEL',
+  'OPENAI_TEMPERATURE',
+  'META_GRAPH_API_VERSION',
+  'META_VERIFY_TOKEN',
+  'META_APP_SECRET',
+  'META_PAGE_ACCESS_TOKEN',
+  'META_ENFORCE_SIGNATURE',
+]);
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
   readonly resolvedVectorDataDir: string;
@@ -69,6 +94,7 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
  */
 export class ConfigSingleton {
   private static instance: AppConfig | null = null;
+  private static persistQueue: Promise<unknown> = Promise.resolve();
 
   private constructor() {}
 
@@ -82,8 +108,13 @@ export class ConfigSingleton {
         throw new Error(`Configuración de entorno inválida: ${formatted}`);
       }
 
+      // En producción, la validación de firma HMAC de Meta es siempre obligatoria (fail-closed)
+      const enforcedMetaSig =
+        parsed.data.NODE_ENV === 'production' ? true : parsed.data.META_ENFORCE_SIGNATURE;
+
       ConfigSingleton.instance = {
         ...parsed.data,
+        META_ENFORCE_SIGNATURE: enforcedMetaSig,
         resolvedVectorDataDir: path.resolve(process.cwd(), parsed.data.VECTOR_DATA_DIR),
       };
     }
@@ -95,7 +126,21 @@ export class ConfigSingleton {
     ConfigSingleton.instance = null;
   }
 
-  static async persistAndReload(updates: Record<string, string>): Promise<AppConfig> {
+  static persistAndReload(updates: Record<string, string>): Promise<AppConfig> {
+    const task = ConfigSingleton.persistQueue.then(() => ConfigSingleton.persistAndReloadUnlocked(updates));
+    ConfigSingleton.persistQueue = task.catch(() => undefined);
+    return task;
+  }
+
+  private static async persistAndReloadUnlocked(updates: Record<string, string>): Promise<AppConfig> {
+    const sanitizedUpdates: Record<string, string> = {};
+    for (const [key, val] of Object.entries(updates)) {
+      if (!ALLOWED_RUNTIME_ENV_KEYS.has(key)) {
+        throw new Error(`Variable de entorno no modificable por API: ${key}`);
+      }
+      sanitizedUpdates[key] = val.replace(/[\r\n]/g, '');
+    }
+
     const envPath = path.resolve(process.cwd(), '.env');
     let existing = '';
     try {
@@ -110,16 +155,14 @@ export class ConfigSingleton {
       const match = line.match(/^\s*([A-Z0-9_]+)\s*=/);
       if (!match?.[1]) return line;
       const key = match[1];
-      if (Object.prototype.hasOwnProperty.call(updates, key)) {
+      if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, key)) {
         seen.add(key);
-        const safeVal = (updates[key] ?? '').replace(/[\r\n]/g, '');
-        return `${key}=${safeVal}`;
+        return `${key}=${sanitizedUpdates[key] ?? ''}`;
       }
       return line;
     });
 
-    for (const [key, val] of Object.entries(updates)) {
-      const safeVal = val.replace(/[\r\n]/g, '');
+    for (const [key, safeVal] of Object.entries(sanitizedUpdates)) {
       process.env[key] = safeVal;
       if (!seen.has(key)) {
         updatedLines.push(`${key}=${safeVal}`);
@@ -127,7 +170,14 @@ export class ConfigSingleton {
     }
 
     const finalContent = `${updatedLines.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n')}\n`;
-    await fs.writeFile(envPath, finalContent, 'utf8');
+    const tmpPath = `${envPath}.tmp.${process.pid}.${Date.now()}`;
+    await fs.writeFile(tmpPath, finalContent, { encoding: 'utf8', mode: 0o600 });
+    try {
+      await fs.chmod(tmpPath, 0o600);
+    } catch {
+      // En Windows chmod POSIX puede no aplicar; en Linux garantiza 0600 estricto
+    }
+    await fs.rename(tmpPath, envPath);
 
     ConfigSingleton.instance = null;
     return ConfigSingleton.getInstance();

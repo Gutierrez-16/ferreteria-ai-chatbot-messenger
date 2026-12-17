@@ -67,11 +67,11 @@ export function AppShell({
     setSidebarOpen(false);
   };
 
-  const usingExternalAI = Boolean(health?.ai.usingLiveOpenAI);
-  const systemHealthy = Boolean(health?.mysql.connected && health?.vectorDatabase.ready);
+  const usingExternalAI = Boolean(health?.ai?.usingLiveOpenAI);
+  const systemHealthy = Boolean(health?.mysql?.connected && health?.vectorDatabase?.ready);
 
   const shortProviderLabel = (() => {
-    const p = health?.ai.llmProvider ?? '';
+    const p = health?.ai?.llmProvider ?? '';
     if (p.startsWith('google')) return 'Google';
     if (p === 'groq') return 'Groq';
     if (p === 'openrouter') return 'OpenRouter';
@@ -210,8 +210,10 @@ export function AppShell({
                     : !systemHealthy
                       ? 'Revisar estado'
                       : usingExternalAI
-                        ? `${shortProviderLabel} · ${health.ai.llmModel}`
-                        : 'Modo Local · Configura API Key'}
+                        ? `${shortProviderLabel} · ${health?.ai?.llmModel ?? ''}`
+                        : health?.ai
+                          ? 'Modo Local · Configura API Key'
+                          : 'Sistema activo'}
                 </Chip.Label>
                 <Chip.Label className="sm:hidden">
                   {usingExternalAI ? shortProviderLabel : 'Local'}

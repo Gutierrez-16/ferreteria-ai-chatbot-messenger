@@ -357,4 +357,58 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
 
     await request(container.app).delete(`/api/faqs/${createdId}`).expect(200);
   });
+
+  it('blocks SSRF URLs, API key exfiltration via custom baseUrl, core FAQ deletion, and unauthorized admin access', async () => {
+    // 1. SSRF: internal/loopback URLs must be rejected with 400
+    await request(container.app)
+      .post('/api/settings/test-openai')
+      .send({ apiKey: 'sk-test1234567890123456', baseUrl: 'http://127.0.0.1:3306/v1' })
+      .expect(400);
+
+    await request(container.app)
+      .post('/api/settings/test-openai')
+      .send({ apiKey: 'sk-test1234567890123456', baseUrl: 'https://169.254.169.254/latest/meta-data' })
+      .expect(400);
+
+    // 2. Anti-exfiltration: custom baseUrl without explicit apiKey must be rejected with 400
+    const exfilRes = await request(container.app)
+      .post('/api/settings/test-openai')
+      .send({ baseUrl: 'https://api.openai.com/v1' })
+      .expect(400);
+    expect(exfilRes.body.error.code).toBe('API_KEY_REQUIRED_FOR_CUSTOM_BASE_URL');
+
+    // 3. Core FAQs (FAQ-01..FAQ-11) cannot be deleted via API (403)
+    const faqsRes = await request(container.app).get('/api/faqs').expect(200);
+    const coreFaq = faqsRes.body.data.faqs.find((f: { faqCode: string }) => f.faqCode === 'FAQ-01');
+    expect(coreFaq).toBeDefined();
+    await request(container.app).delete(`/api/faqs/${coreFaq.id}`).expect(403);
+
+    // 4. Settings never exposes raw verify token
+    const settingsRes = await request(container.app).get('/api/settings').expect(200);
+    expect(settingsRes.body.data.metaVerifyToken).toBe('');
+    expect(settingsRes.body.data.hasMetaVerifyToken).toBe(true);
+
+    // 5. ADMIN_ACCESS_KEY protection: 401 without key, 200 with valid X-Admin-Key
+    const prevKey = process.env.ADMIN_ACCESS_KEY;
+    process.env.ADMIN_ACCESS_KEY = 'super-secret-admin-key-test-2026';
+    ConfigSingleton.resetForTesting();
+    try {
+      await request(container.app).get('/api/settings').expect(401);
+      await request(container.app).get('/api/orders').expect(401);
+      await request(container.app).get('/api/chat/conversations').expect(401);
+
+      const authLocked = await request(container.app).get('/api/admin/auth-status').expect(200);
+      expect(authLocked.body.data.protected).toBe(true);
+      expect(authLocked.body.data.unlocked).toBe(false);
+
+      await request(container.app)
+        .get('/api/settings')
+        .set('X-Admin-Key', 'super-secret-admin-key-test-2026')
+        .expect(200);
+    } finally {
+      if (prevKey === undefined) delete process.env.ADMIN_ACCESS_KEY;
+      else process.env.ADMIN_ACCESS_KEY = prevKey;
+      ConfigSingleton.resetForTesting();
+    }
+  });
 });

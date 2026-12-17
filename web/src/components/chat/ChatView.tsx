@@ -36,6 +36,7 @@ interface UiChatMessage {
 
 interface ChatViewProps {
   health: HealthData | null;
+  adminUnlocked: boolean;
   onDataChanged: () => Promise<void>;
   onOpenSettings: () => void;
 }
@@ -76,10 +77,13 @@ const QUICK_SCENARIOS: ReadonlyArray<{ label: string; prompt: string; tag: strin
 ];
 
 function createSessionUserId(): string {
-  return `web-${Math.random().toString(36).slice(2, 8)}`;
+  const bytes = new Uint8Array(6);
+  window.crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `web-${hex}`;
 }
 
-export function ChatView({ health, onDataChanged, onOpenSettings }: ChatViewProps) {
+export function ChatView({ health, adminUnlocked, onDataChanged, onOpenSettings }: ChatViewProps) {
   const [userId, setUserId] = useState<string>(() => {
     const saved = window.localStorage.getItem('ferreteria_chat_uid');
     if (saved) return saved;
@@ -117,6 +121,10 @@ export function ChatView({ health, onDataChanged, onOpenSettings }: ChatViewProp
   }, []);
 
   const loadConversations = useCallback(async () => {
+    if (!adminUnlocked) {
+      setConversations([]);
+      return [];
+    }
     try {
       const list = await apiClient.listConversations(25);
       setConversations(list);
@@ -124,7 +132,7 @@ export function ChatView({ health, onDataChanged, onOpenSettings }: ChatViewProp
     } catch {
       return [];
     }
-  }, []);
+  }, [adminUnlocked]);
 
   useEffect(() => {
     let active = true;
@@ -227,7 +235,7 @@ export function ChatView({ health, onDataChanged, onOpenSettings }: ChatViewProp
     }
   };
 
-  const usingOpenAI = Boolean(health?.ai.usingLiveOpenAI);
+  const usingOpenAI = Boolean(health?.ai?.usingLiveOpenAI);
 
   return (
     <div className="grid h-full min-h-[540px] grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
@@ -291,7 +299,7 @@ export function ChatView({ health, onDataChanged, onOpenSettings }: ChatViewProp
             </Chip>
             <Chip size="sm" variant="soft" color={usingOpenAI ? 'success' : 'accent'}>
               <Cpu className="h-3 w-3" />
-              <Chip.Label>{usingOpenAI ? health?.ai.llmModel : 'Local NLU'}</Chip.Label>
+              <Chip.Label>{usingOpenAI ? (health?.ai?.llmModel ?? 'IA Activa') : 'Local NLU'}</Chip.Label>
             </Chip>
           </div>
 

@@ -490,6 +490,12 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                   <div className="flex gap-1.5">
                     <Input
                       id="meta-verify-token"
+                      type="password"
+                      placeholder={
+                        settings?.hasMetaVerifyToken
+                          ? `Guardado: ${settings.metaVerifyTokenPreview || '••••••••'}`
+                          : 'Define un token seguro'
+                      }
                       value={metaVerifyToken}
                       onChange={(e) => setMetaVerifyToken(e.target.value)}
                       className="min-w-0 flex-1 font-mono text-xs"
@@ -570,6 +576,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                 </span>
                 <Switch
                   aria-label="Validar firma HMAC-SHA256"
+                  isDisabled={settings?.environment === 'production'}
                   isSelected={metaEnforceSig}
                   onChange={setMetaEnforceSig}
                 >
@@ -638,7 +645,7 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                       <Table.Row id="mysql">
                         <Table.Cell className="font-medium">MySQL</Table.Cell>
                         <Table.Cell className="font-mono text-xs text-muted">
-                          {health?.mysql.database ?? 'ferreteria_chatbot'}
+                          {health?.mysql.database ?? 'Base relacional configurada'}
                         </Table.Cell>
                         <Table.Cell>
                           <Chip
@@ -669,16 +676,16 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                       <Table.Row id="llm">
                         <Table.Cell className="font-medium">Motor IA</Table.Cell>
                         <Table.Cell className="font-mono text-xs text-muted">
-                          {health?.ai.llmProvider} · {health?.ai.llmModel}
+                          {health?.ai?.llmProvider ?? 'N/D'} · {health?.ai?.llmModel ?? 'N/D'}
                         </Table.Cell>
                         <Table.Cell>
                           <Chip
                             size="sm"
                             variant="soft"
-                            color={health?.ai.usingLiveOpenAI ? 'success' : 'accent'}
+                            color={health?.ai?.usingLiveOpenAI ? 'success' : 'accent'}
                           >
                             <Chip.Label>
-                              {health?.ai.usingLiveOpenAI ? 'API Externa + Respaldo' : 'Local Fallback'}
+                              {health?.ai?.usingLiveOpenAI ? 'API Externa + Respaldo' : 'Local Fallback'}
                             </Chip.Label>
                           </Chip>
                         </Table.Cell>
@@ -686,23 +693,23 @@ export function SettingsView({ health, onConfigUpdated }: SettingsViewProps) {
                       <Table.Row id="meta">
                         <Table.Cell className="font-medium">Meta Messenger</Table.Cell>
                         <Table.Cell className="font-mono text-xs text-muted">
-                          Graph {health?.metaMessenger.graphApiVersion} ·{' '}
-                          {health?.metaMessenger.webhookPath}
+                          Graph {health?.metaMessenger?.graphApiVersion ?? 'v22.0'} ·{' '}
+                          {health?.metaMessenger?.webhookPath ?? '/webhook/messenger'}
                         </Table.Cell>
                         <Table.Cell>
                           <Chip
                             size="sm"
                             variant="soft"
                             color={
-                              health?.metaMessenger.appSecretConfigured &&
-                              health?.metaMessenger.pageAccessTokenConfigured
+                              health?.metaMessenger?.appSecretConfigured &&
+                              health?.metaMessenger?.pageAccessTokenConfigured
                                 ? 'success'
                                 : 'warning'
                             }
                           >
                             <Chip.Label>
-                              {health?.metaMessenger.appSecretConfigured &&
-                              health?.metaMessenger.pageAccessTokenConfigured
+                              {health?.metaMessenger?.appSecretConfigured &&
+                              health?.metaMessenger?.pageAccessTokenConfigured
                                 ? 'Listo'
                                 : 'Faltan tokens'}
                             </Chip.Label>

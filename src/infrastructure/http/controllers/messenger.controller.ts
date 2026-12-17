@@ -56,7 +56,8 @@ export class MessengerController {
   receiveWebhook = (req: Request, res: Response): void => {
     const cfg = ConfigSingleton.getInstance();
 
-    if (cfg.META_ENFORCE_SIGNATURE) {
+    const mustEnforceSignature = cfg.NODE_ENV === 'production' || cfg.META_ENFORCE_SIGNATURE;
+    if (mustEnforceSignature) {
       if (!cfg.META_APP_SECRET) {
         throw new UnauthorizedError('META_APP_SECRET no configurado para validar firmas de Meta.');
       }

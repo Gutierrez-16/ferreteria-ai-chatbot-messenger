@@ -25,6 +25,7 @@ export class MySQLPoolSingleton {
         charset: 'utf8mb4',
         decimalNumbers: true,
         allowPublicKeyRetrieval: isLocalLoopback,
+        ...(cfg.DB_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
       });
     }
 

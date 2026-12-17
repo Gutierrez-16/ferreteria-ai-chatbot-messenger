@@ -1,3 +1,4 @@
+import { AppError } from '../../domain/errors/domain-error.js';
 import { Money } from '../../domain/value-objects/money.vo.js';
 import type { IOrderRepository } from '../ports/outbound/order-repository.port.js';
 import type { IUserRepository } from '../ports/outbound/user-repository.port.js';
@@ -70,7 +71,9 @@ export class RegisterOrderTool implements IChatbotTool {
       typeof args.customer_address === 'string' ? args.customer_address.trim() : '';
     const notes = typeof args.notes === 'string' ? args.notes.trim() : null;
 
-    const rawItems = Array.isArray(args.items) ? args.items : [];
+    const MAX_ITEMS_PER_ORDER = 20;
+    const MAX_QTY_PER_ITEM = 50;
+    const rawItems = Array.isArray(args.items) ? args.items.slice(0, MAX_ITEMS_PER_ORDER) : [];
     const mergedQuantities = new Map<number, number>();
     for (const item of rawItems) {
       if (!item || typeof item !== 'object') continue;
@@ -78,7 +81,8 @@ export class RegisterOrderTool implements IChatbotTool {
       const productId = Number(rec.product_id);
       const quantity = Number(rec.quantity);
       if (Number.isInteger(productId) && productId > 0 && Number.isInteger(quantity) && quantity > 0) {
-        mergedQuantities.set(productId, (mergedQuantities.get(productId) ?? 0) + quantity);
+        const nextQty = Math.min((mergedQuantities.get(productId) ?? 0) + quantity, MAX_QTY_PER_ITEM);
+        mergedQuantities.set(productId, nextQty);
       }
     }
 
@@ -149,7 +153,10 @@ export class RegisterOrderTool implements IChatbotTool {
         summary: `Pedido ${order.orderCode} registrado (${Money.fromAmount(order.totalAmount).format()})`,
       };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error al registrar el pedido.';
+      const message =
+        error instanceof AppError
+          ? error.message
+          : 'No se pudo completar el registro del pedido. Verifica los datos e intenta nuevamente.';
       return {
         output: {
           success: false,

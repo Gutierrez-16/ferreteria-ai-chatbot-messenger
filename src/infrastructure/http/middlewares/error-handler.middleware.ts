@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import type { ILogger } from '../../../application/ports/outbound/logger.port.js';
-import { AppError } from '../../../domain/errors/domain-error.js';
+import { AppError, ExternalServiceError } from '../../../domain/errors/domain-error.js';
 
 /**
  * Middleware centralizado de manejo de errores para Express 5.
@@ -14,12 +14,16 @@ export function createErrorHandlerMiddleware(logger: ILogger, isProduction: bool
         { code: err.code, statusCode: err.statusCode, path: req.originalUrl, details: err.details },
         err.message
       );
+      const safeMessage =
+        isProduction && err instanceof ExternalServiceError
+          ? 'El servicio externo no respondió correctamente. Intenta nuevamente.'
+          : err.message;
       res.status(err.statusCode).json({
         status: 'error',
         error: {
           code: err.code,
-          message: err.message,
-          ...(err.details !== undefined ? { details: err.details } : {}),
+          message: safeMessage,
+          ...(!isProduction && err.details !== undefined ? { details: err.details } : {}),
         },
       });
       return;

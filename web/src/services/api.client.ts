@@ -1,4 +1,5 @@
 import type {
+  AdminAuthStatus,
   ApiEnvelope,
   ChatResponseData,
   ConversationSummary,
@@ -25,11 +26,23 @@ export class ApiClientError extends Error {
   }
 }
 
+const ADMIN_SESSION_KEY = 'ferreteria_admin_key';
+
+function getStoredAdminKey(): string {
+  try {
+    return window.sessionStorage.getItem(ADMIN_SESSION_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const adminKey = getStoredAdminKey();
   const response = await fetch(url, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(adminKey ? { 'X-Admin-Key': adminKey } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -48,6 +61,31 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
+  getAdminAuthStatus: () => requestJson<AdminAuthStatus>('/api/admin/auth-status'),
+
+  setAdminKey: (key: string) => {
+    try {
+      const cleaned = key.trim();
+      if (cleaned) {
+        window.sessionStorage.setItem(ADMIN_SESSION_KEY, cleaned);
+      } else {
+        window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      }
+    } catch {
+      // sessionStorage bloqueado
+    }
+  },
+
+  clearAdminKey: () => {
+    try {
+      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      // noop
+    }
+  },
+
+  hasStoredAdminKey: () => Boolean(getStoredAdminKey()),
+
   getHealth: () => requestJson<HealthData>('/api/health'),
 
   getSettings: () => requestJson<SettingsData>('/api/settings'),

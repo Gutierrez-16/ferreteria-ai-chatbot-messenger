@@ -20,7 +20,7 @@ export function createExpressApp(
     app.set('trust proxy', 1);
   }
 
-  // Seguridad HTTP (Helmet con CSP estricto sin inline scripts)
+  // Seguridad HTTP (Helmet con CSP estricto sin inline scripts ni clickjacking)
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -31,23 +31,114 @@ export function createExpressApp(
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           imgSrc: ["'self'", 'data:'],
           connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
         },
       },
       crossOriginEmbedderPolicy: false,
     })
   );
 
-  app.use(
-    cors({
-      origin: config.CORS_ORIGIN === '*' ? '*' : config.CORS_ORIGIN.split(',').map((s) => s.trim()),
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    })
-  );
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    next();
+  });
+
+  // CORS estricto: por defecto mismo origen; en producción nunca se permite wildcard '*'
+  const rawCors = config.CORS_ORIGIN.trim();
+  const allowedOrigins =
+    rawCors === ''
+      ? []
+      : rawCors === '*' && config.NODE_ENV !== 'production'
+        ? '*'
+        : rawCors
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0 && s !== '*');
+
+  if (allowedOrigins === '*') {
+    app.use(
+      cors({
+        origin: '*',
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      })
+    );
+  } else if (allowedOrigins.length > 0) {
+    app.use(
+      cors({
+        origin: (origin, cb) => {
+          if (!origin || allowedOrigins.includes(origin)) {
+            cb(null, true);
+          } else {
+            cb(null, false);
+          }
+        },
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      })
+    );
+  }
+
+  // Rate limiting diferenciado ANTES del body parser para mitigar DoS y Denial of Wallet
+  if (config.NODE_ENV !== 'test') {
+    const rateLimitMessage = {
+      status: 'error',
+      error: {
+        code: 'RATE_LIMITED',
+        message: 'Demasiadas solicitudes. Intenta nuevamente en unos segundos.',
+      },
+    };
+
+    app.use(
+      '/api/chat/message',
+      rateLimit({
+        windowMs: config.RATE_LIMIT_WINDOW_MS,
+        limit: Math.min(config.RATE_LIMIT_MAX_REQUESTS, 25),
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: rateLimitMessage,
+      })
+    );
+
+    app.use(
+      '/api/settings',
+      rateLimit({
+        windowMs: config.RATE_LIMIT_WINDOW_MS,
+        limit: Math.min(config.RATE_LIMIT_MAX_REQUESTS, 20),
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: rateLimitMessage,
+      })
+    );
+
+    app.use(
+      '/api',
+      rateLimit({
+        windowMs: config.RATE_LIMIT_WINDOW_MS,
+        limit: config.RATE_LIMIT_MAX_REQUESTS,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: rateLimitMessage,
+      })
+    );
+
+    app.use(
+      '/webhook',
+      rateLimit({
+        windowMs: config.RATE_LIMIT_WINDOW_MS,
+        limit: Math.max(config.RATE_LIMIT_MAX_REQUESTS, 240),
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: rateLimitMessage,
+      })
+    );
+  }
 
   // Captura obligatoria del rawBody para validar X-Hub-Signature-256 de Meta Messenger
   app.use(
     express.json({
-      limit: '1mb',
+      limit: '128kb',
       verify: (req, _res, buf) => {
         req.rawBody = buf;
       },
@@ -55,25 +146,6 @@ export function createExpressApp(
   );
 
   app.use(createRequestLoggerMiddleware(logger));
-
-  // Rate limiting sobre rutas /api y /webhook (excluido en entorno de tests)
-  if (config.NODE_ENV !== 'test') {
-    const limiter = rateLimit({
-      windowMs: config.RATE_LIMIT_WINDOW_MS,
-      limit: config.RATE_LIMIT_MAX_REQUESTS,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-      message: {
-        status: 'error',
-        error: {
-          code: 'RATE_LIMITED',
-          message: 'Demasiadas solicitudes. Intenta nuevamente en unos segundos.',
-        },
-      },
-    });
-    app.use('/api', limiter);
-    app.use('/webhook', limiter);
-  }
 
   // Rutas oficiales de Meta Webhook (/webhook/messenger)
   app.get('/webhook/messenger', controllers.messenger.verifyWebhook);
@@ -93,10 +165,11 @@ export function createExpressApp(
     });
   });
 
-  // Interfaz Web estática (compilada desde web/ con HeroUI v3)
+  // Interfaz Web estática (compilada desde web/ con HeroUI v3; bloquea dotfiles explícitamente)
   const publicDir = path.resolve(process.cwd(), 'public');
   app.use(
     express.static(publicDir, {
+      dotfiles: 'deny',
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-cache');

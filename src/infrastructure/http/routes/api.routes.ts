@@ -24,6 +24,7 @@ import {
   TestOpenAISchema,
   UpdateSettingsSchema,
 } from '../controllers/settings.controller.js';
+import { getAdminAuthStatus, requireAdminAuth } from '../middlewares/admin-auth.middleware.js';
 import { validateBody } from '../middlewares/validate.middleware.js';
 
 export interface RouteControllers {
@@ -38,14 +39,21 @@ export interface RouteControllers {
 export function createApiRouter(controllers: RouteControllers): Router {
   const router = Router();
 
-  // Salud & Arquitectura
+  // Salud & Estado de acceso administrativo
   router.get('/health', controllers.health.getHealth);
+  router.get('/admin/auth-status', getAdminAuthStatus);
 
-  // Configuración en caliente (OpenAI + Meta Messenger)
-  router.get('/settings', controllers.settings.getSettings);
-  router.put('/settings', validateBody(UpdateSettingsSchema), controllers.settings.updateSettings);
+  // Configuración en caliente (OpenAI + Meta Messenger) — PROTEGIDO POR ADMIN AUTH
+  router.get('/settings', requireAdminAuth, controllers.settings.getSettings);
+  router.put(
+    '/settings',
+    requireAdminAuth,
+    validateBody(UpdateSettingsSchema),
+    controllers.settings.updateSettings
+  );
   router.post(
     '/settings/test-openai',
+    requireAdminAuth,
     validateBody(TestOpenAISchema),
     controllers.settings.testOpenAIConnection
   );
@@ -53,26 +61,46 @@ export function createApiRouter(controllers: RouteControllers): Router {
   // Etapa 1: API Conversacional Chatbot con AI
   router.post('/chat/message', validateBody(SendMessageSchema), controllers.chat.sendMessage);
   router.post('/chat/reset', validateBody(ResetConversationSchema), controllers.chat.resetConversation);
-  router.get('/chat/conversations', controllers.chat.listConversations);
-  router.get('/chat/conversations/:id/messages', controllers.chat.getConversationMessages);
+  router.get('/chat/conversations', requireAdminAuth, controllers.chat.listConversations);
+  router.get(
+    '/chat/conversations/:id/messages',
+    requireAdminAuth,
+    controllers.chat.getConversationMessages
+  );
 
   // Catálogo & Pedidos (MySQL)
   router.get('/products', controllers.catalog.listProducts);
-  router.patch('/products/:id', validateBody(UpdateProductSchema), controllers.catalog.updateProduct);
-  router.get('/orders', controllers.catalog.listOrders);
-  router.post('/orders', validateBody(CreateDirectOrderSchema), controllers.catalog.createOrder);
-  router.post('/admin/reset-demo-stock', controllers.catalog.resetDemoStock);
+  router.patch(
+    '/products/:id',
+    requireAdminAuth,
+    validateBody(UpdateProductSchema),
+    controllers.catalog.updateProduct
+  );
+  router.get('/orders', requireAdminAuth, controllers.catalog.listOrders);
+  router.post(
+    '/orders',
+    requireAdminAuth,
+    validateBody(CreateDirectOrderSchema),
+    controllers.catalog.createOrder
+  );
+  router.post('/admin/reset-demo-stock', requireAdminAuth, controllers.catalog.resetDemoStock);
 
   // Base de Datos Vectorial & FAQs (RAG)
   router.get('/faqs', controllers.knowledge.listFaqsAndStats);
-  router.post('/faqs', validateBody(CreateFaqSchema), controllers.knowledge.createFaq);
-  router.delete('/faqs/:id', controllers.knowledge.deleteFaq);
+  router.post(
+    '/faqs',
+    requireAdminAuth,
+    validateBody(CreateFaqSchema),
+    controllers.knowledge.createFaq
+  );
+  router.delete('/faqs/:id', requireAdminAuth, controllers.knowledge.deleteFaq);
   router.post('/faqs/search', validateBody(SemanticSearchSchema), controllers.knowledge.searchSemantic);
-  router.post('/faqs/reindex', controllers.knowledge.reindex);
+  router.post('/faqs/reindex', requireAdminAuth, controllers.knowledge.reindex);
 
-  // Etapa 2: Simulador local Meta Messenger (bloqueado en producción)
+  // Etapa 2: Simulador local Meta Messenger (protegido y bloqueado en producción)
   router.post(
     '/messenger/simulate',
+    requireAdminAuth,
     validateBody(SimulateMessengerSchema),
     controllers.messenger.simulateWebhook
   );
