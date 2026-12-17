@@ -21,6 +21,8 @@ tmp/
 .DS_Store
 Thumbs.db
 ~$*
+*.tmp
+*.docx
 
 # IDE / Agent Local State
 .codex/
