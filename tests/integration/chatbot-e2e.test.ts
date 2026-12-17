@@ -19,9 +19,10 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     process.env.AI_PROVIDER = 'fallback';
-    process.env.ADMIN_ACCESS_KEY = '';
     ConfigSingleton.resetForTesting();
     container = await buildApplicationContainer({ autoBootstrapData: true });
+    const pool = MySQLPoolSingleton.getPool();
+    await pool.execute("DELETE FROM admin_users WHERE username LIKE 'vitest_%'");
     await runSeed({ resetStock: true });
   });
 
@@ -389,27 +390,47 @@ describe('Ferreteria AI ChatBot — End-to-End Integration (MySQL + Vector DB + 
     expect(settingsRes.body.data.metaVerifyToken).toBe('');
     expect(settingsRes.body.data.hasMetaVerifyToken).toBe(true);
 
-    // 5. ADMIN_ACCESS_KEY protection: 401 without key, 200 with valid X-Admin-Key
-    const prevKey = process.env.ADMIN_ACCESS_KEY;
-    process.env.ADMIN_ACCESS_KEY = 'super-secret-admin-key-test-2026';
-    ConfigSingleton.resetForTesting();
-    try {
-      await request(container.app).get('/api/settings').expect(401);
-      await request(container.app).get('/api/orders').expect(401);
-      await request(container.app).get('/api/chat/conversations').expect(401);
+    // 5. Admin first-time registration, duplicate block (403), HttpOnly cookie auth (401 -> 200), logout & login
+    const pool = MySQLPoolSingleton.getPool();
+    const [existingAdmins] = await pool.execute('SELECT COUNT(*) AS total FROM admin_users');
+    const hadAdminsBefore = Number((existingAdmins as Array<{ total: number }>)[0]?.total ?? 0) > 0;
+    if (!hadAdminsBefore) {
+      try {
+        const regRes = await request(container.app)
+          .post('/api/auth/register')
+          .send({ username: 'vitest_admin', password: 'Password123!' })
+          .expect(201);
+        expect(regRes.body.data.authenticated).toBe(true);
+        const cookie = regRes.headers['set-cookie'];
+        expect(cookie).toBeDefined();
 
-      const authLocked = await request(container.app).get('/api/admin/auth-status').expect(200);
-      expect(authLocked.body.data.protected).toBe(true);
-      expect(authLocked.body.data.unlocked).toBe(false);
+        // Second registration must be rejected (single admin account)
+        await request(container.app)
+          .post('/api/auth/register')
+          .send({ username: 'vitest_attacker', password: 'Password123!' })
+          .expect(403);
 
-      await request(container.app)
-        .get('/api/settings')
-        .set('X-Admin-Key', 'super-secret-admin-key-test-2026')
-        .expect(200);
-    } finally {
-      if (prevKey === undefined) delete process.env.ADMIN_ACCESS_KEY;
-      else process.env.ADMIN_ACCESS_KEY = prevKey;
-      ConfigSingleton.resetForTesting();
+        // Protected endpoints reject without session cookie
+        await request(container.app).get('/api/settings').expect(401);
+        await request(container.app).get('/api/orders').expect(401);
+        await request(container.app).get('/api/chat/conversations').expect(401);
+
+        // Protected endpoints succeed with valid HttpOnly cookie
+        await request(container.app).get('/api/settings').set('Cookie', cookie!).expect(200);
+
+        // Logout invalidates session, login restores it
+        await request(container.app).post('/api/auth/logout').set('Cookie', cookie!).expect(200);
+        await request(container.app).get('/api/settings').set('Cookie', cookie!).expect(401);
+
+        const loginRes = await request(container.app)
+          .post('/api/auth/login')
+          .send({ username: 'vitest_admin', password: 'Password123!' })
+          .expect(200);
+        const nextCookie = loginRes.headers['set-cookie'];
+        await request(container.app).get('/api/settings').set('Cookie', nextCookie!).expect(200);
+      } finally {
+        await pool.execute("DELETE FROM admin_users WHERE username = 'vitest_admin'");
+      }
     }
   });
 });

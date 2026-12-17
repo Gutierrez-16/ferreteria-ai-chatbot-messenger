@@ -35,14 +35,14 @@ npm run build
 npm start
 ```
 
-> **Precarga automática al primer inicio:** al arrancar por primera vez, el sistema crea automáticamente las 7 tablas en MySQL, inserta los **10 productos oficiales** del catálogo, carga las **11 preguntas frecuentes (FAQs)** e indexa la base de datos vectorial **LanceDB** para poder probarlo de inmediato.
+> **Precarga automática al primer inicio:** al arrancar por primera vez, el sistema crea automáticamente las 9 tablas en MySQL (incluyendo autenticación admin), inserta los **10 productos oficiales** del catálogo, carga las **11 preguntas frecuentes (FAQs)** e indexa la base de datos vectorial **LanceDB** para poder probarlo de inmediato.
 
 Abre **`http://localhost:1003`** en tu navegador:
 - `/chat` — Chat en vivo con sesiones `WEB` y `MESSENGER` y trazas de herramientas autónomas
 - `/productos` — Catálogo de 10 productos en soles (`S/`) con stock en tiempo real
 - `/pedidos` — Pedidos multi-producto registrados con transacción ACID
 - `/base-vectorial` — 11 FAQs indexadas en LanceDB, prueba semántica RAG y botón **+ Agregar conocimiento**
-- `/configuracion` — Configuración en caliente de API Key de IA y Meta Messenger *(protegido con `ADMIN_ACCESS_KEY` cuando se accede desde Internet)*
+- `/configuracion` — Registro inicial único de cuenta administradora (usuario y contraseña con cookie `HttpOnly`) y configuración en caliente de API Key de IA y Meta Messenger
 
 ### Modo desarrollo (recarga automática)
 ```bash
@@ -104,7 +104,7 @@ flowchart TB
 
 ## Base de Datos (MySQL + Base Vectorial)
 
-- **MySQL 8 (7 tablas):** `users`, `products` (10 productos con `CHECK stock >= 0`), `conversations`, `messages` (historial contextual de 16 mensajes e idempotencia por `mid`), `orders` + `order_items` (registro atómico con `ORDER BY id ASC FOR UPDATE`) y `faqs`.
+- **MySQL 8 (9 tablas):** `users`, `products` (10 productos con `CHECK stock >= 0`), `conversations`, `messages` (historial contextual de 16 mensajes e idempotencia por `mid`), `orders` + `order_items` (registro atómico con `ORDER BY id ASC FOR UPDATE`), `faq_documents`, y `admin_users` + `admin_sessions` (registro único inicial con hash `scrypt` y sesiones `HttpOnly`).
 - **LanceDB (Base Vectorial RAG):** indexa las 11 FAQs sobre productos, servicios y horarios (más cualquier conocimiento nuevo agregado desde `/base-vectorial`) para búsqueda por similitud coseno en lenguaje natural, manteniendo precios y stock siempre en tiempo real desde MySQL.
 
 ---
@@ -120,6 +120,7 @@ flowchart TB
 | `GET /api/products` | Público | Lista o busca (`?q=`) los 10 productos en MySQL |
 | `GET /api/faqs` · `POST /api/faqs/search` | Público | Lista FAQs, estadísticas LanceDB y ejecuta búsqueda semántica RAG |
 | `GET /api/health` | Público | Estado de salud de MySQL y LanceDB |
+| `GET /api/auth/status` · `POST /api/auth/register` · `login` · `logout` | Público | Registro único inicial de administrador e inicio/cierre de sesión con cookie `HttpOnly` |
 | `GET/PUT /api/settings` · `POST /api/settings/test-openai` | Admin | Configuración en caliente (`.env` atómico `0600`) y prueba de conectividad IA |
 | `GET/POST /api/orders` · `PATCH /api/products/:id` | Admin | Gestión de pedidos ACID y edición de catálogo |
 | `GET /api/chat/conversations*` | Admin | Auditoría de sesiones `WEB` y `MESSENGER` |
@@ -129,7 +130,7 @@ flowchart TB
 
 ## Seguridad y Pruebas Automatizadas
 
-- **Seguridad aplicada:** protección administrativa `ADMIN_ACCESS_KEY` (fail-closed en acceso externo/producción), defensa SSRF y anti-exfiltración de API Keys en URLs personalizadas, validación inmutable `X-Hub-Signature-256` en producción, escritura atómica `chmod 600` sobre `.env` (sin permitir modificar variables `DB_*`), CORS estricto, Helmet CSP, rate limiting diferenciado antes del parser JSON, consultas SQL parametrizadas y redacción de secretos en logs.
+- **Seguridad aplicada:** registro único de cuenta administradora (`scrypt` + sal aleatoria) e inicio de sesión con cookie `HttpOnly` persistida en `admin_sessions` (sin claves admin sueltas en `.env`), defensa SSRF y anti-exfiltración de API Keys en URLs personalizadas, validación inmutable `X-Hub-Signature-256` en producción, escritura atómica `chmod 600` sobre `.env` (sin permitir modificar variables `DB_*`), CORS estricto, Helmet CSP, rate limiting diferenciado antes del parser JSON, consultas SQL parametrizadas y redacción de secretos en logs.
 - **Ejecutar pruebas (23 pruebas unitarias, E2E y de seguridad):**
   ```bash
   npm test

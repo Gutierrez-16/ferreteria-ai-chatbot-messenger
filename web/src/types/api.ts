@@ -1,9 +1,9 @@
 export type NavSection = 'chat' | 'products' | 'orders' | 'vector' | 'settings';
 
 export interface AdminAuthStatus {
-  protected: boolean;
-  unlocked: boolean;
-  reason: 'authenticated' | 'local_dev' | 'test_mode' | 'required' | 'unconfigured_remote';
+  hasAdmin: boolean;
+  authenticated: boolean;
+  username: string | null;
 }
 
 export interface ApiEnvelope<T> {

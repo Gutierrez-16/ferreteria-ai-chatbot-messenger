@@ -58,9 +58,9 @@ export function App() {
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [vectorStats, setVectorStats] = useState<VectorStats | null>(null);
   const [adminAuth, setAdminAuth] = useState<AdminAuthStatus>({
-    protected: false,
-    unlocked: true,
-    reason: 'local_dev',
+    hasAdmin: false,
+    authenticated: false,
+    username: null,
   });
 
   const navigateTo = useCallback((next: NavSection) => {
@@ -91,11 +91,11 @@ export function App() {
   }, [theme]);
 
   const refreshAll = useCallback(async () => {
-    let nextAuth: AdminAuthStatus = { protected: true, unlocked: false, reason: 'required' };
+    let nextAuth: AdminAuthStatus = { hasAdmin: false, authenticated: false, username: null };
     try {
-      nextAuth = await apiClient.getAdminAuthStatus();
+      nextAuth = await apiClient.getAuthStatus();
     } catch {
-      nextAuth = { protected: true, unlocked: false, reason: 'required' };
+      nextAuth = { hasAdmin: true, authenticated: false, username: null };
     }
     setAdminAuth(nextAuth);
 
@@ -103,7 +103,7 @@ export function App() {
       apiClient.getHealth(),
       apiClient.listProducts(),
       apiClient.getFaqsAndStats(),
-      nextAuth.unlocked ? apiClient.listOrders() : Promise.resolve<OrderRecord[]>([]),
+      nextAuth.authenticated ? apiClient.listOrders() : Promise.resolve<OrderRecord[]>([]),
     ]);
 
     if (h.status === 'fulfilled') setHealth(h.value);
@@ -138,30 +138,38 @@ export function App() {
           {section === 'chat' && (
             <ChatView
               health={health}
-              adminUnlocked={adminAuth.unlocked}
+              adminUnlocked={adminAuth.authenticated}
               onDataChanged={refreshAll}
               onOpenSettings={() => navigateTo('settings')}
             />
           )}
           {section === 'products' && <ProductsView products={products} onRefresh={refreshAll} />}
           {section === 'orders' &&
-            (adminAuth.unlocked ? (
+            (adminAuth.authenticated ? (
               <OrdersView
                 orders={orders}
                 onRefresh={refreshAll}
                 onGoToChat={() => navigateTo('chat')}
               />
             ) : (
-              <AdminGateCard authStatus={adminAuth} sectionLabel="Pedidos" onUnlocked={refreshAll} />
+              <AdminGateCard
+                authStatus={adminAuth}
+                sectionLabel="Pedidos"
+                onAuthenticated={refreshAll}
+              />
             ))}
           {section === 'vector' && (
             <VectorDbView faqs={faqs} stats={vectorStats} onRefresh={refreshAll} />
           )}
           {section === 'settings' &&
-            (adminAuth.unlocked ? (
+            (adminAuth.authenticated ? (
               <SettingsView health={health} onConfigUpdated={refreshAll} />
             ) : (
-              <AdminGateCard authStatus={adminAuth} sectionLabel="Configuración" onUnlocked={refreshAll} />
+              <AdminGateCard
+                authStatus={adminAuth}
+                sectionLabel="Configuración"
+                onAuthenticated={refreshAll}
+              />
             ))}
         </ErrorBoundary>
       </AppShell>

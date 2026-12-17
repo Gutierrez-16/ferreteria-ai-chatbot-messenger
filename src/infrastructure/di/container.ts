@@ -17,6 +17,7 @@ import {
   RuntimeEmbeddingProviderProxy,
   RuntimeLLMProviderProxy,
 } from '../ai/runtime-provider.proxies.js';
+import { MySQLAdminAuthService } from '../auth/mysql-admin-auth.service.js';
 import { InMemoryTTLCache } from '../cache/in-memory-ttl.cache.js';
 import { ConfigSingleton, type AppConfig } from '../config/env.config.js';
 import { runMigrations } from '../database/mysql/migrate.js';
@@ -27,6 +28,7 @@ import { MySQLOrderRepository } from '../database/mysql/repositories/mysql-order
 import { MySQLProductRepository } from '../database/mysql/repositories/mysql-product.repository.js';
 import { MySQLUserRepository } from '../database/mysql/repositories/mysql-user.repository.js';
 import { runSeed } from '../database/mysql/seed.js';
+import { AuthController } from '../http/controllers/auth.controller.js';
 import { CatalogController } from '../http/controllers/catalog.controller.js';
 import { ChatController } from '../http/controllers/chat.controller.js';
 import { HealthController } from '../http/controllers/health.controller.js';
@@ -153,14 +155,18 @@ export async function buildApplicationContainer(
   );
 
   // 7. Driving Adapters — Controladores HTTP Express 5
+  const adminAuthService = new MySQLAdminAuthService(pool);
   const controllers = {
+    auth: new AuthController(adminAuthService),
+    authService: adminAuthService,
     health: new HealthController(
       () => MySQLPoolSingleton.ping(),
       llmProxy,
       embeddingProxy,
-      vectorStore
+      vectorStore,
+      adminAuthService
     ),
-    chat: new ChatController(processMessageUseCase, conversationRepo, userRepo),
+    chat: new ChatController(processMessageUseCase, conversationRepo, userRepo, adminAuthService),
     catalog: new CatalogController(
       productRepo,
       orderRepo,

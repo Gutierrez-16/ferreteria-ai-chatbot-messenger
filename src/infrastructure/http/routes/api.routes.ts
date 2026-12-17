@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import type { IAdminAuthService } from '../../../application/ports/outbound/admin-auth.port.js';
+import { AuthController, AuthCredentialsSchema } from '../controllers/auth.controller.js';
 import {
   CatalogController,
   CreateDirectOrderSchema,
@@ -24,10 +26,12 @@ import {
   TestOpenAISchema,
   UpdateSettingsSchema,
 } from '../controllers/settings.controller.js';
-import { getAdminAuthStatus, requireAdminAuth } from '../middlewares/admin-auth.middleware.js';
+import { createRequireAdminAuth } from '../middlewares/admin-auth.middleware.js';
 import { validateBody } from '../middlewares/validate.middleware.js';
 
 export interface RouteControllers {
+  readonly auth: AuthController;
+  readonly authService: IAdminAuthService;
   readonly health: HealthController;
   readonly chat: ChatController;
   readonly catalog: CatalogController;
@@ -38,12 +42,16 @@ export interface RouteControllers {
 
 export function createApiRouter(controllers: RouteControllers): Router {
   const router = Router();
+  const requireAdminAuth = createRequireAdminAuth(controllers.authService);
 
-  // Salud & Estado de acceso administrativo
+  // Salud & Autenticación de administrador (registro inicial único + login con cookie HttpOnly)
   router.get('/health', controllers.health.getHealth);
-  router.get('/admin/auth-status', getAdminAuthStatus);
+  router.get('/auth/status', controllers.auth.getStatus);
+  router.post('/auth/register', validateBody(AuthCredentialsSchema), controllers.auth.register);
+  router.post('/auth/login', validateBody(AuthCredentialsSchema), controllers.auth.login);
+  router.post('/auth/logout', controllers.auth.logout);
 
-  // Configuración en caliente (OpenAI + Meta Messenger) — PROTEGIDO POR ADMIN AUTH
+  // Configuración en caliente (OpenAI + Meta Messenger) — PROTEGIDO POR SESIÓN ADMIN
   router.get('/settings', requireAdminAuth, controllers.settings.getSettings);
   router.put(
     '/settings',

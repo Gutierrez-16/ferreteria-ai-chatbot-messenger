@@ -16,7 +16,6 @@ const EnvSchema = z.object({
     .optional()
     .default('false')
     .transform((v) => v.toLowerCase() === 'true' || v === '1'),
-  ADMIN_ACCESS_KEY: z.string().trim().optional().default(''),
 
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),

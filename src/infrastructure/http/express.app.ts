@@ -102,6 +102,17 @@ export function createExpressApp(
     );
 
     app.use(
+      '/api/auth',
+      rateLimit({
+        windowMs: config.RATE_LIMIT_WINDOW_MS,
+        limit: 15,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        message: rateLimitMessage,
+      })
+    );
+
+    app.use(
       '/api/settings',
       rateLimit({
         windowMs: config.RATE_LIMIT_WINDOW_MS,

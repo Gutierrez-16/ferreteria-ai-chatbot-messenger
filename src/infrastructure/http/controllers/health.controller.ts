@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
+import type { IAdminAuthService } from '../../../application/ports/outbound/admin-auth.port.js';
 import type { IEmbeddingProvider } from '../../../application/ports/outbound/embedding-provider.port.js';
 import type { ILLMProvider } from '../../../application/ports/outbound/llm-provider.port.js';
 import type { IVectorStore } from '../../../application/ports/outbound/vector-store.port.js';
 import { ConfigSingleton } from '../../config/env.config.js';
-import { evaluateAdminAccess } from '../middlewares/admin-auth.middleware.js';
+import { isAdminRequest } from '../middlewares/admin-auth.middleware.js';
 
 export class HealthController {
   private readonly startedAt = new Date();
@@ -12,13 +13,14 @@ export class HealthController {
     private readonly pingDatabase: () => Promise<boolean>,
     private readonly llmProvider: ILLMProvider,
     private readonly embeddingProvider: IEmbeddingProvider,
-    private readonly vectorStore: IVectorStore
+    private readonly vectorStore: IVectorStore,
+    private readonly authService?: IAdminAuthService
   ) {}
 
   getHealth = async (req: Request, res: Response): Promise<void> => {
     const config = ConfigSingleton.getInstance();
     const isProd = config.NODE_ENV === 'production';
-    const canSeeDetails = !isProd || evaluateAdminAccess(req).allowed;
+    const canSeeDetails = !isProd || (await isAdminRequest(req, this.authService));
 
     const [mysqlConnected, vectorStats] = await Promise.all([
       this.pingDatabase(),

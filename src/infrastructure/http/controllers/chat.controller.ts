@@ -1,10 +1,11 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { IProcessIncomingMessageUseCase } from '../../../application/ports/inbound/process-message.port.js';
+import type { IAdminAuthService } from '../../../application/ports/outbound/admin-auth.port.js';
 import type { IConversationRepository } from '../../../application/ports/outbound/conversation-repository.port.js';
 import type { IUserRepository } from '../../../application/ports/outbound/user-repository.port.js';
 import { NotFoundError, ValidationError } from '../../../domain/errors/domain-error.js';
-import { evaluateAdminAccess } from '../middlewares/admin-auth.middleware.js';
+import { isAdminRequest } from '../middlewares/admin-auth.middleware.js';
 
 export const SendMessageSchema = z.object({
   userId: z.string().trim().min(1, { error: 'userId es obligatorio' }).max(120),
@@ -22,12 +23,13 @@ export class ChatController {
   constructor(
     private readonly processMessageUseCase: IProcessIncomingMessageUseCase,
     private readonly conversationRepo: IConversationRepository,
-    private readonly userRepo: IUserRepository
+    private readonly userRepo: IUserRepository,
+    private readonly authService?: IAdminAuthService
   ) {}
 
   sendMessage = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as z.infer<typeof SendMessageSchema>;
-    const isAdmin = evaluateAdminAccess(req).allowed;
+    const isAdmin = await isAdminRequest(req, this.authService);
     // Evita suplantación de PSIDs de Meta Messenger desde clientes públicos no administrativos
     const safeChannel = isAdmin ? body.channel : 'web';
     const safeExternalMsgId = isAdmin ? (body.externalMessageId ?? null) : null;
@@ -79,7 +81,7 @@ export class ChatController {
 
   resetConversation = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as z.infer<typeof ResetConversationSchema>;
-    const isAdmin = evaluateAdminAccess(req).allowed;
+    const isAdmin = await isAdminRequest(req, this.authService);
     const safeChannel = isAdmin ? body.channel : 'web';
 
     const user = await this.userRepo.upsert({

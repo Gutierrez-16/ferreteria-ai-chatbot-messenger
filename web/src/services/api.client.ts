@@ -26,23 +26,12 @@ export class ApiClientError extends Error {
   }
 }
 
-const ADMIN_SESSION_KEY = 'ferreteria_admin_key';
-
-function getStoredAdminKey(): string {
-  try {
-    return window.sessionStorage.getItem(ADMIN_SESSION_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const adminKey = getStoredAdminKey();
   const response = await fetch(url, {
+    credentials: 'same-origin',
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...(adminKey ? { 'X-Admin-Key': adminKey } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -61,30 +50,25 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
-  getAdminAuthStatus: () => requestJson<AdminAuthStatus>('/api/admin/auth-status'),
+  getAuthStatus: () => requestJson<AdminAuthStatus>('/api/auth/status'),
 
-  setAdminKey: (key: string) => {
-    try {
-      const cleaned = key.trim();
-      if (cleaned) {
-        window.sessionStorage.setItem(ADMIN_SESSION_KEY, cleaned);
-      } else {
-        window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-      }
-    } catch {
-      // sessionStorage bloqueado
-    }
-  },
+  registerAdmin: (payload: { username: string; password: string }) =>
+    requestJson<AdminAuthStatus>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
-  clearAdminKey: () => {
-    try {
-      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      // noop
-    }
-  },
+  loginAdmin: (payload: { username: string; password: string }) =>
+    requestJson<AdminAuthStatus>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
-  hasStoredAdminKey: () => Boolean(getStoredAdminKey()),
+  logoutAdmin: () =>
+    requestJson<{ authenticated: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   getHealth: () => requestJson<HealthData>('/api/health'),
 
