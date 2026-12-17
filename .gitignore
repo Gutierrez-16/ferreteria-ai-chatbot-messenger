@@ -1,0 +1,28 @@
+# Dependencies & Build Outputs
+node_modules/
+web/node_modules/
+dist/
+public/
+coverage/
+*.tsbuildinfo
+
+# Environment & Local Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+deploy/
+*.bat
+
+# Runtime Local Data & Logs
+data/
+logs/
+*.log
+tmp/
+.DS_Store
+Thumbs.db
+~$*
+
+# IDE / Agent Local State
+.codex/
+.vscode/
+.idea/

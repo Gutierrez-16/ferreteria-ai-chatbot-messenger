@@ -1,0 +1,66 @@
+{
+  "name": "ferreteria-ai-chatbot-messenger",
+  "version": "1.0.0",
+  "description": "ChatBot Inteligente con AI (OpenAI Function Calling + RAG Vectorial + MySQL + Meta Messenger) bajo Arquitectura Hexagonal, SOLID y Patrones de Diseño.",
+  "type": "module",
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "setup": "npm install && npm --prefix web install",
+    "dev": "tsx watch src/main.ts",
+    "dev:web": "npm --prefix web run dev",
+    "build:api": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs');fs.mkdirSync('dist/infrastructure/database/mysql/sql',{recursive:true});fs.copyFileSync('src/infrastructure/database/mysql/sql/001_schema.sql','dist/infrastructure/database/mysql/sql/001_schema.sql');\"",
+    "build:web": "npm --prefix web run build",
+    "build": "npm run build:api && npm run build:web",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit && npm --prefix web run typecheck",
+    "db:migrate": "tsx src/infrastructure/database/mysql/migrate.ts",
+    "db:seed": "tsx src/infrastructure/database/mysql/seed.ts",
+    "vector:reindex": "tsx src/infrastructure/vector/reindex.ts",
+    "db:setup": "npm run db:migrate && npm run db:seed && npm run vector:reindex",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "chatbot",
+    "openai",
+    "function-calling",
+    "rag",
+    "vector-database",
+    "lancedb",
+    "mysql",
+    "meta-messenger",
+    "express",
+    "hexagonal-architecture",
+    "solid",
+    "typescript"
+  ],
+  "author": "Alexis Gutierrez <jospers557@gmail.com>",
+  "license": "MIT",
+  "dependencies": {
+    "@lancedb/lancedb": "^0.42.1",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "mysql2": "^3.27.0",
+    "openai": "^7.76.0",
+    "pino": "^10.4.0",
+    "vectra": "^0.15.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/supertest": "^7.2.1",
+    "pino-pretty": "^13.2.0",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
